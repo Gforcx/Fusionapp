@@ -1,21 +1,72 @@
 package fr.roaddeck.launcher;
 
 import android.content.*;
-import android.graphics.Bitmap;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.media.MediaMetadata;
 import android.media.session.*;
 import android.os.SystemClock;
-import android.util.Base64;
-import java.io.ByteArrayOutputStream;
 import java.util.List;
+import java.util.Collections;
+import java.util.Set;
 import org.json.*;
 
 final class MusicController {
-    private final Context context;
+    private static final MusicStartup STARTUP = new MusicStartup();
+    private static final Set<String> KNOWN_PLAYERS = Core.set("com.spotify.music", "deezer.android.app",
+            "com.google.android.apps.youtube.music", "com.amazon.mp3", "com.apple.android.music",
+            "com.aspiro.tidal", "com.qobuz.music", "com.soundcloud.android", "com.maxmpz.audioplayer",
+            "org.videolan.vlc", "com.google.android.music", "com.sec.android.app.music");
+    final Context context;
+    private final SharedPreferences history;
     private final Config config;
-    private Bitmap lastBitmap;
-    private String lastArt="";
-    MusicController(Context c, Config cfg) {context=c;config=cfg;}
+    private final MusicArtwork artwork=new MusicArtwork();
+    MusicController(Context c, Config cfg) {
+        context=c.getApplicationContext(); config=cfg;
+        history=context.getSharedPreferences("roaddeck-media",Context.MODE_PRIVATE);
+    }
+    void resumeOnStartup() { STARTUP.start(this); }
+    static boolean startupPending(){return STARTUP.waitingForPlayback();}
+    static boolean startupPlaying(){return STARTUP.playbackConfirmed();}
+    static void cancelStartupResume() { STARTUP.cancel(); }
+    boolean autoResumeEnabled() { return config.bool("musicAutoResume",true); }
+    String configuredPackage() { return config.string("musicPackage","com.spotify.music"); }
+    void onPlayerChosen() {
+        cancelStartupResume();
+        history.edit().remove("lastPlaying").remove("choiceAtPlay").apply();
+    }
+    String targetPackage() {
+        String fallback=configuredPackage();
+        String last=history.getString("lastPlaying","");
+        if(last.isEmpty() || !fallback.equals(history.getString("choiceAtPlay","")))return fallback;
+        return installed(last)&&isMusicPlayer(last)?last:fallback;
+    }
+    boolean installed(String pkg) {
+        try {
+            return context.getPackageManager().getApplicationInfo(pkg,0).enabled;
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {return false;}
+    }
+    boolean isMusicPlayer(String pkg) {
+        if(pkg==null || pkg.isEmpty() || context.getPackageName().equals(pkg) || "com.waze".equals(pkg))return false;
+        if(pkg.equals(configuredPackage()) || KNOWN_PLAYERS.contains(pkg))return true;
+        try {
+            return context.getPackageManager().getApplicationInfo(pkg,0).category==ApplicationInfo.CATEGORY_AUDIO;
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {return false;}
+    }
+    void rememberPlaying(String pkg) {
+        if(!isMusicPlayer(pkg))return;
+        String choice=configuredPackage();
+        if(pkg.equals(history.getString("lastPlaying","")) && choice.equals(history.getString("choiceAtPlay","")))return;
+        // Never persist track names, metadata, notifications, or position. The player owns its queue.
+        history.edit().putString("lastPlaying",pkg).putString("choiceAtPlay",choice).apply();
+    }
+    private String label(String pkg) {
+        if(pkg.equals(configuredPackage()))return config.string("musicName","Spotify");
+        try {
+            PackageManager pm=context.getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg,0)).toString();
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {return pkg;}
+    }
     boolean authorized() {
         android.app.NotificationManager nm=context.getSystemService(android.app.NotificationManager.class);
         if (android.os.Build.VERSION.SDK_INT>=27)
@@ -23,21 +74,24 @@ final class MusicController {
         String enabled=android.provider.Settings.Secure.getString(context.getContentResolver(),"enabled_notification_listeners");
         return enabled!=null && enabled.contains(new ComponentName(context,MediaAccessService.class).flattenToString());
     }
-    private MediaController selected() {
-        if(!authorized())return null;
+    List<MediaController> sessions() {
+        if(!authorized())return Collections.emptyList();
         try {
-            MediaSessionManager mgr=context.getSystemService(MediaSessionManager.class);
-            List<MediaController> sessions=mgr.getActiveSessions(new ComponentName(context,MediaAccessService.class));
-            String pkg=config.string("musicPackage","com.spotify.music");
-            for(MediaController s:sessions) if(s.getPackageName().equals(pkg))return s;
-        } catch(SecurityException ignored) { }
+            MediaSessionManager manager=context.getSystemService(MediaSessionManager.class);
+            return manager.getActiveSessions(new ComponentName(context,MediaAccessService.class));
+        } catch(RuntimeException ignored) { return Collections.emptyList(); }
+    }
+    private MediaController selected(String pkg) {
+        if(!isMusicPlayer(pkg))return null;
+        for(MediaController c:sessions())if(pkg.equals(c.getPackageName()))return c;
         return null;
     }
     JSONObject snapshot() throws JSONException {
-        JSONObject j=new JSONObject().put("authorized",authorized()).put("app",config.string("musicName","Spotify"))
-            .put("package",config.string("musicPackage","com.spotify.music"));
-        MediaController c=selected();
-        if(c==null)return j.put("active",false).put("playing",false);
+        String pkg=targetPackage();
+        JSONObject j=new JSONObject().put("authorized",authorized()).put("app",label(pkg))
+            .put("package",pkg).put("resumeStatus",STARTUP.status());
+        MediaController c=selected(pkg);
+        if(c==null){artwork.clear();return j.put("active",false).put("playing",false);}
         j.put("active",true);
         MediaMetadata m=c.getMetadata(); PlaybackState p=c.getPlaybackState();
         long duration=m==null?0:m.getLong(MediaMetadata.METADATA_KEY_DURATION);
@@ -53,26 +107,14 @@ final class MusicController {
             .put("canPrevious",(actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0)
             .put("title",m==null?"Lecture en cours":value(m,MediaMetadata.METADATA_KEY_TITLE,"Lecture en cours"))
             .put("artist",m==null?"":value(m,MediaMetadata.METADATA_KEY_ARTIST,""));
-        Bitmap image=m==null?null:m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if(image==null && m!=null)image=m.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        if(image==null && m!=null)image=m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-        if(image!=lastBitmap) {
-            lastBitmap=image; lastArt="";
-            if(image!=null)try {
-                double factor=Math.min(1.0,256.0/Math.max(image.getWidth(),image.getHeight()));
-                Bitmap small=Bitmap.createScaledBitmap(image,Math.max(1,(int)(image.getWidth()*factor)),Math.max(1,(int)(image.getHeight()*factor)),true);
-                ByteArrayOutputStream out=new ByteArrayOutputStream();small.compress(Bitmap.CompressFormat.JPEG,85,out);
-                lastArt="data:image/jpeg;base64,"+Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP);
-                if(small!=image)small.recycle();
-            }catch(RuntimeException ignored) {lastArt="";}
-        }
-        return j.put("art",lastArt);
+        return j.put("art",artwork.get(context,pkg,m));
     }
     private String value(MediaMetadata m,String key,String fallback) {
         String s=m.getString(key);return s==null||s.isEmpty()?fallback:s;
     }
     boolean control(String action,long position) throws Exception {
-        MediaController c=selected();if(c==null)return false;
+        cancelStartupResume();
+        MediaController c=selected(targetPackage());if(c==null)return false;
         MediaController.TransportControls t=c.getTransportControls();
         PlaybackState p=c.getPlaybackState(); long actions=p==null?0:p.getActions();
         switch(action) {

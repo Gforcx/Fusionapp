@@ -221,7 +221,109 @@ public final class SplitScreenAndroid10Test {
         }
     }
 
+    private static final String PLAYER="fr.roaddeck.playerfixture";
+    private static final String LISTENER="fr.roaddeck.launcher/fr.roaddeck.launcher.MediaAccessService";
+
+    private void saveScreen(String name) {
+        assertTrue("Screenshot " + name,device.takeScreenshot(new File(evidenceDirectory(), name + ".png")));
+    }
+    private void chooseCard(Activity activity, String button, String expected) {
+        tapPanelButton(activity,button,"probe."+button);
+        await("expanded: "+expected,10000,()->expected.equals(readDomElement(activity,"mediaCard").optString("expanded")));
+        SystemClock.sleep(500); // wait for CSS interpolation before measuring another control
+    }
+
+    private void inspectCockpit(SidePanelActivity right, Rect navigation, int panelTask) throws Exception {
+        Config config=new Config(context);
+        JSONObject previous=config.publicSettings();
+        MusicController controller=new MusicController(context,config);
+        boolean granted=controller.authorized();
+        String command="am broadcast --user "+fixtureUserId+" --include-stopped-packages -n "+PLAYER+"/.SilentPlayer -a "+PLAYER+".";
+        try {
+            setBooleanSettings(new JSONObject().put("musicPackage",PLAYER).put("musicName","Lecteur de test"));
+            if(!granted) recordFixtureShell("cmd notification allow_listener "+LISTENER+" "+fixtureUserId);
+            await("notification listener connected",15000,()->controller.authorized()&&MediaAccessService.connected);
+            recordFixtureShell(command+"PLAYING");
+            await("album cover decoded and playing",15000,()->{
+                JSONObject view=readDomElement(right,"mediaCard");
+                return view.optBoolean("artReady")&&view.optBoolean("artPlaying");
+            });
+            saveScreen("music-art-playing");
+            chooseCard(right,"weatherSummary","weather");
+            saveScreen("weather-open");
+            chooseCard(right,"gateSummary","gate");
+            saveScreen("gate-open");
+            chooseCard(right,"appsButton","apps");
+            await("native launcher icons, including the independent player",15000,()->{
+                JSONObject view=readDomElement(right,"appGrid");
+                return view.optBoolean("hasPlayer")&&view.optInt("icons")>=2;
+            });
+            saveScreen("apps-drawer");
+            tapPanelButton(right,"editApps","probe.editApps");
+            await("editor open",7000,()->readDomElement(right,"editApps").optString("text").contains("Terminé"));
+            tapPanelButton(right,"firstTile","probe.firstTile");
+            await("hidden tile dimmed in editor and saved in preferences",6000,()->
+                new Config(context).hiddenApps().length()==1 && readDomElement(right,"firstTile").optBoolean("dimmed"));
+            String hidden=new Config(context).hiddenApps().getString(0);
+            saveScreen("apps-hidden");
+            tapPanelButton(right,"editApps","probe.editApps");
+            await("hidden app disappears outside editor",7000,()->{
+                JSONObject view=readDomElement(right,"editApps");
+                return view.optString("text").contains("Masquer")&&!view.optString("visibleApps").contains("|"+hidden+"|");
+            });
+            tapPanelButton(right,"editApps","probe.editApps");
+            await("hidden tile available in editor",7000,()->readDomElement(right,"firstTile").optBoolean("dimmed"));
+            tapPanelButton(right,"firstTile","probe.firstTile");
+            await("tap restores application",5000,()->new Config(context).hiddenApps().length()==0);
+            tapPanelButton(right,"closeDrawer","Fermer les applications");
+            await("drawer closed",8000,()->{
+                String expanded=readDomElement(right,"mediaCard").optString("expanded");
+                return !expanded.isEmpty()&&!"apps".equals(expanded);
+            });
+            SystemClock.sleep(400);
+            if(!"music".equals(readDomElement(right,"mediaCard").optString("expanded")))
+                chooseCard(right,"musicSummary","music");
+            recordFixtureShell(command+"PAUSED");
+            await("paused album cover",10000,()->{
+                JSONObject view=readDomElement(right,"mediaCard");
+                return view.optBoolean("artReady")&&!view.optBoolean("artPlaying");
+            });
+            saveScreen("music-art-paused");
+            for(int i=0;i<2;i++){
+                SidePanelActivity visible=awaitActivity(SidePanelActivity.class,10000);
+                tapPanelButton(visible,"source","Ouvrir le lecteur musical");
+                Rect player=awaitWindow(PLAYER,15000);
+                assertNotNull("Player search field",device.wait(Until.findObject(By.res(PLAYER,"search")),5000));
+                SystemClock.sleep(550);
+                player=awaitWindow(PLAYER,4000);
+                Rect map=awaitWindow(NAVIGATION,5000);
+                assertRectNear("Opening the music player must preserve Waze",navigation,map);
+                assertSideBySide(map,player);
+                saveScreen(i==0?"player-right-warm":"player-right-cold");
+                assertTrue("Android Back from the player",device.pressKeyCode(KeyEvent.KEYCODE_BACK));
+                await("Back restores the dashboard",12000,()->windowBounds(PLAYER)==null&&windowBounds(ROADDECK)!=null);
+                assertEquals(panelTask,taskId(awaitActivity(SidePanelActivity.class,10000)));
+                assertRectNear("Waze remains after returning",navigation,awaitWindow(NAVIGATION,5000));
+                await("decoration recovered",10000,()->snapshot().optBoolean("frameVisible")&&snapshot().optBoolean("active"));
+            }
+        } finally {
+            recordFixtureShell(command+"RESET");
+            if(!granted)recordFixtureShell("cmd notification disallow_listener "+LISTENER+" "+fixtureUserId);
+            config.saveHiddenApps(new JSONArray());
+            setBooleanSettings(new JSONObject().put("musicPackage",previous.getString("musicPackage"))
+                    .put("musicName",previous.getString("musicName")));
+            config.cacheWeather(new JSONObject());
+        }
+    }
+
     @Test public void nativeNavigationResizesAndRemainsInteractiveAcrossPanelSettings() throws Exception {
+        ApplicationInfo testPlayer=context.getPackageManager().getApplicationInfo(PLAYER,PackageManager.GET_META_DATA);
+        assertTrue("Use the silent test player only",(testPlayer.flags&ApplicationInfo.FLAG_TEST_ONLY)!=0
+                &&testPlayer.metaData!=null&&testPlayer.metaData.getBoolean("roaddeck.player_fixture"));
+        recordFixtureShell("am start -W --user "+fixtureUserId+" -n "+PLAYER+"/.PlayerActivity");
+        awaitWindow(PLAYER,12000);
+        new Config(context).cacheWeather(new JSONObject().put("city","Paris").put("code",61).put("day",true)
+                .put("temperature",13).put("high",16).put("low",9).put("updatedAt",System.currentTimeMillis()));
         Intent launch = new Intent(context, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra("skipWazeAuto", true);
@@ -234,6 +336,8 @@ public final class SplitScreenAndroid10Test {
             return page.optBoolean("visible") && page.optBoolean("hit")
                     && page.optBoolean("visualStateReady") && "BUTTON".equals(page.optString("tag"));
         });
+        await("compact cockpit is ready",15000,()->readDomElement(main,"launchWaze").optBoolean("cockpitReady"));
+        saveScreen("cockpit-start");
         tapPanelButton(main, "launchWaze", "Afficher Waze à gauche");
         captureStartup("startup-manual");
         // The engine can spend 55 seconds resolving an OEM's initial split orientation.
@@ -365,6 +469,8 @@ public final class SplitScreenAndroid10Test {
                 awaitWindow(NAVIGATION, 5000));
         assertFourCorners(navigation, 1);
 
+        inspectCockpit(panel,navigation,panelTask);
+        panel=awaitActivity(SidePanelActivity.class,10000);
         tapPanelButton(panel, "closeButton", "Fermer les commandes et afficher Waze en grand");
         await("pair closed and navigation restored full screen", 25000, () -> {
             JSONObject state = snapshot();
@@ -764,9 +870,27 @@ public final class SplitScreenAndroid10Test {
                 int dark = 0, total = 0;
                 for (int y = band.top + 1; y < band.bottom - 1; y += 2)
                     for (int x = band.left + 1; x < band.right - 1; x += 2) {
+                        // Network label and strength rail have their own positive pixel checks below.
+                        if (band.top==0 && (Math.abs(x-band.centerX())<141 || y>=band.bottom-6)) continue;
                         total++; if (isFrameColor(bitmap.getPixel(x, y))) dark++;
                     }
                 if (total == 0 || dark < total * .995) covered = false;
+                if(band.top==0 && band.width()>device.getDisplayWidth()*.90){
+                    int rail=0,label=0;
+                    for(int x=band.left+10;x<band.right-10;x++){
+                        boolean ink=false;
+                        for(int y=band.top;y<band.bottom;y++){
+                            int pixel=bitmap.getPixel(x,y);
+                            if(Color.alpha(pixel)!=255)covered=false;
+                            if(!isFrameColor(pixel)){
+                                if(y>=band.bottom-6)ink=true;
+                                else if(Math.abs(x-band.centerX())<141)label++;
+                            }
+                        }
+                        if(ink)rail++;
+                    }
+                    if(rail<band.width()*.91||label<16)covered=false;
+                }
             }
             bitmap.recycle();return covered;
         });
@@ -951,6 +1075,17 @@ public final class SplitScreenAndroid10Test {
                 + "var s=document.getElementById('stage');"
                 + "var o={panelSettings:!!s&&s.classList.contains('panel-settings'),"
                 + "dpr:window.devicePixelRatio||1,viewportWidth:window.innerWidth,viewportHeight:window.innerHeight};"
+                + "var f=document.getElementById('cockpitPanel'),m=document.getElementById('mediaCard'),bg=document.getElementById('albumBackdrop');"
+                + "try{o.cockpitReady=!!(f&&f.contentDocument.querySelector('#appsButton').getBoundingClientRect().width>0);}catch(ignore){}"
+                + "o.artReady=!!(m&&m.classList.contains('has-art')&&bg&&bg.complete&&bg.naturalWidth>0);"
+                + "o.artPlaying=!!(m&&m.classList.contains('playing'));"
+                + "var group=document.querySelector('[data-expanded]');o.expanded=group?group.getAttribute('data-expanded'):'';"
+                + "var tiles=document.querySelectorAll('#appGrid .app-tile');o.visibleApps='|';o.icons=0;"
+                + "for(var i=0;i<tiles.length;i++){var t=tiles[i],pic=t.querySelector('img');"
+                + "if(t.dataset.package==='fr.roaddeck.playerfixture')o.hasPlayer=true;"
+                + "if(pic&&pic.complete&&pic.naturalWidth>0)o.icons++;"
+                + "if(t.getBoundingClientRect().width>0)o.visibleApps+=t.dataset.component+'|';}"
+                + "if("+JSONObject.quote(id)+"==='firstTile'){e=tiles[0];o.dimmed=!!(e&&e.classList.contains('is-hidden'));}"
                 + "var overlay=document.getElementById('overlay'),layout=document.getElementById('settingsLayout');"
                 + "var tab=document.querySelector('#settingsNav [data-section].active');"
                 + "var page=document.querySelector('#settingsForm [data-page]:not([hidden])');"

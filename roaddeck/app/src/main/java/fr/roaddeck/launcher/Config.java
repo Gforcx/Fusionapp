@@ -24,7 +24,7 @@ final class Config {
     synchronized JSONObject publicSettings() throws JSONException {
         JSONObject j = read();
         defaults(j, "musicPackage", "com.spotify.music");
-        defaults(j, "musicName", "Spotify");
+        defaults(j, "musicName", "Spotify"); defaults(j, "musicAutoResume", true);
         j.put("wazeMode", "split"); defaults(j, "splitAutoStart", true); defaults(j, "splitCoverBars", true); defaults(j, "splitFrame", true);
         for (String k : Core.list("frameLeft", "frameTop", "frameRight", "frameBottom")) defaults(j, k, 12);
         defaults(j, "overlayWidth", 34);
@@ -34,6 +34,7 @@ final class Config {
         defaults(j, "tuyaHome", ""); defaults(j, "tuyaScene", "");
         defaults(j, "wazeOffsetX", 0); defaults(j, "wazeOffsetY", 0);
         defaults(j, "wazeWidthDelta", 0); defaults(j, "wazeHeightDelta", 0);
+        j.put("hiddenApps",hiddenApps());
         j.put("hasSecret", prefs.contains("tuyaSecret"));
         return j;
     }
@@ -44,7 +45,7 @@ final class Config {
         JSONObject old = read();
         Set<String> strings = Core.set("musicPackage", "musicName", "wazeMode", "tuyaEndpoint", "tuyaClient",
             "tuyaHome", "tuyaScene", "weatherCity", "weatherLat", "weatherLon");
-        Set<String> bools = Core.set("splitAutoStart", "splitCoverBars", "keepScreen", "gateConfirm", "splitFrame");
+        Set<String> bools = Core.set("musicAutoResume", "splitAutoStart", "splitCoverBars", "keepScreen", "gateConfirm", "splitFrame");
         for (String k : strings) if (input.has(k)) {
             String value = input.optString(k, "").trim();
             if (value.length() > 256) throw new IllegalArgumentException("Champ trop long : " + k);
@@ -97,6 +98,22 @@ final class Config {
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
         return new String(c.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
+    }
+    // Per launcher component. Never disable a package or alter its system icon.
+    JSONArray hiddenApps() {
+        try { return new JSONArray(prefs.getString("hiddenApps", "[]")); }
+        catch (JSONException ignored) { return new JSONArray(); }
+    }
+    void saveHiddenApps(JSONArray items) throws JSONException {
+        if (items == null || items.length() > 4096) throw new JSONException("Liste d’applications invalide");
+        Set<String> unique = new LinkedHashSet<>();
+        for (int i=0; i<items.length(); i++) {
+            String name=items.getString(i);
+            if(name.isEmpty() || name.length()>1024 || name.indexOf('\n')!=-1)
+                throw new JSONException("Nom d’application invalide");
+            unique.add(name);
+        }
+        prefs.edit().putString("hiddenApps",new JSONArray(unique).toString()).apply();
     }
     void cacheWeather(JSONObject j) { prefs.edit().putString("weather", j.toString()).apply(); }
     JSONObject weather() {

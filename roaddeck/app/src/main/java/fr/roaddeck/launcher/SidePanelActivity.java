@@ -16,10 +16,11 @@ import org.json.*;
 
 /** An ordinary Android activity occupying the side of a real split-screen pair. */
 public final class SidePanelActivity extends Activity {
-    private boolean ready,visible,destroyed,openingSettings;
+    private boolean ready,visible,destroyed,openingSettings,musicRendered;
     private long panelVisualSequence;
     private Config config;
     private MusicController music;
+    private final AppCatalogue apps=new AppCatalogue();
     private TuyaClient tuya;
     private FrameLayout root;
     private WebView web;
@@ -83,7 +84,7 @@ public final class SidePanelActivity extends Activity {
         if(root!=null)root.setKeepScreenOn(config.bool("keepScreen",true));
     }
     @Override protected void onStart(){
-        super.onStart();visible=true;openingSettings=false;lastSnapshot="";lastFrameSnapshot="";nextWeatherAttempt=0;
+        super.onStart();visible=true;openingSettings=false;musicRendered=false;lastSnapshot="";lastFrameSnapshot="";nextWeatherAttempt=0;
         if(ready){pushInitial();pushState();reportPanelDrawReady();}
         main.removeCallbacks(tick);main.post(tick);
         SplitScreenService.onPanelState(true,isInMultiWindowMode());
@@ -95,7 +96,7 @@ public final class SidePanelActivity extends Activity {
         if(ready){emit("wazeState",SplitScreenService.snapshot(this));reportPanelDrawReady();}
     }
     @Override protected void onStop(){
-        visible=false;main.removeCallbacks(tick);cancelGateConfirmation();
+        visible=false;apps.cancel();main.removeCallbacks(tick);cancelGateConfirmation();
         panelVisualSequence++;SplitScreenService.onPanelReady(false);
         if(!openingSettings&&!isChangingConfigurations())SplitScreenService.onPanelState(false,isInMultiWindowMode());
         super.onStop();
@@ -111,11 +112,15 @@ public final class SidePanelActivity extends Activity {
         if(ready){emit("wazeState",SplitScreenService.snapshot(this));reportPanelDrawReady();}
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)fullscreen();}
-    @Override public void onBackPressed(){SplitScreenService.closePair(this);}
+    @Override public void onBackPressed(){
+        if(web==null||!ready){SplitScreenService.closePair(this);return;}
+        web.evaluateJavascript("!!(window.RoadDeckOverlay&&(window.RoadDeckOverlay.dismissModal()||window.RoadDeckOverlay.dismissDrawer()))",
+                value->{if(!destroyed&&visible&&hasWindowFocus()&&!"true".equals(value))SplitScreenService.closePair(this);});
+    }
     private void cancelGateConfirmation(){gateToken="";confirmationExpires=0;emit("cancelConfirm",new JSONObject());}
     private final class Bridge{
         @JavascriptInterface public void post(String text){
-            if(text==null||text.length()>16000)return;
+            if(text==null||text.length()>524288)return;
             main.post(()->{if(destroyed)return;try{handle(new JSONObject(text));}catch(Exception error){emit("error",obj("message",message(error)));}});
         }
     }
@@ -136,23 +141,30 @@ public final class SidePanelActivity extends Activity {
             case "collapse":case "stop":case "close":case "waze":SplitScreenService.closePair(this);break;
             case "settings":openSettings(data.optString("page","waze"));break;
             case "radioDirectory":openSettings("radioDirectory");break;
+            case "setHiddenApps":config.saveHiddenApps(data.getJSONArray("items"));break;
+            case "appDrawer":apps.request(this,io,data.optInt("request"),this::emit);break;
+            case "openApp":
+                String pkg=data.optString("package");
+                if("com.waze".equals(pkg)){notice("Waze est déjà à gauche.");break;}
+                if(music.isMusicPlayer(pkg))MusicController.cancelStartupResume();
+                cancelGateConfirmation();AppCatalogue.launch(this,pkg,data.optString("component"));break;
             case "openMusic":
-                Intent launch=getPackageManager().getLaunchIntentForPackage(config.string("musicPackage","com.spotify.music"));
-                if(launch==null)throw new Exception("Application musicale non installée. Choisissez votre lecteur dans les réglages.");
-                cancelGateConfirmation();startActivity(launch);break;
+                MusicController.cancelStartupResume();
+                cancelGateConfirmation();AppCatalogue.launch(this,music.targetPackage(),null);break;
+            case "favorite":config.favorite(data);emit("favorites",config.favorites());break;
             case "media":
                 String action=data.optString("action","toggle");
                 if("toggle".equals(action)&&RadioService.instance!=null)RadioService.instance.pause();
-                if(!music.control(action,0))notice("Lancez une lecture dans votre application musicale et autorisez les commandes dans les réglages.");
+                if(!music.control(action,data.optLong("position")))notice("Lancez une lecture dans votre application musicale et autorisez les commandes dans les réglages.");
                 pushState();break;
-            case "radioControl":
+            case "radioControl":MusicController.cancelStartupResume();
                 if(RadioService.instance!=null){
                     if(RadioService.instance.snapshot().optBoolean("wanted"))RadioService.instance.pause();
                     else{music.control("pause",0);RadioService.instance.resume();}
                 }else playRadio(config.lastStation());
                 pushState();break;
-            case "radioPlay":playRadio(data);break;
-            case "radioStep":stepRadio(data.optInt("direction",1));break;
+            case "radioPlay":MusicController.cancelStartupResume();playRadio(data);break;
+            case "radioStep":MusicController.cancelStartupResume();stepRadio(data.optInt("direction",1));break;
             case "favorites":emit("favorites",config.favorites());break;
             case "width":notice("La largeur des deux fenêtres est gérée par l’écran partagé Android.");break;
             case "gate":case "gatePrepare":requestGate();break;
@@ -175,7 +187,7 @@ public final class SidePanelActivity extends Activity {
         });
     }
     private void pushInitial(){
-        emit("settings",obj("musicName",config.string("musicName","Spotify"),"radioBuffer",config.integer("radioBuffer",15),
+        emit("settings",obj("hiddenApps",config.hiddenApps(),"musicName",config.string("musicName","Spotify"),"radioBuffer",config.integer("radioBuffer",15),
             "navigationMode","split","splitFrame",config.bool("splitFrame",true),"weatherCity",config.string("weatherCity","")));
         emit("favorites",config.favorites());emit("weather",config.weather());
     }
@@ -185,6 +197,16 @@ public final class SidePanelActivity extends Activity {
             JSONObject radio=RadioService.instance==null?config.lastStation().put("playing",false).put("wanted",false).put("status","Arrêtée").put("buffered",0):RadioService.instance.snapshot();
             JSONObject state=obj("music",music.snapshot(),"radio",radio);String serial=state.toString();
             if(!lastSnapshot.equals(serial)){lastSnapshot=serial;emit("state",state);}
+            if(!musicRendered&&state.getJSONObject("music").optBoolean("playing")){
+                musicRendered=true;
+                final long seq=panelVisualSequence;
+                main.post(()->{
+                    if(web==null||!visible||destroyed||!ready)return;
+                    web.postVisualStateCallback(seq,new WebView.VisualStateCallback(){
+                        @Override public void onComplete(long id){if(visible&&!destroyed&&ready)SplitScreenService.musicFrameReady();}
+                    });
+                });
+            }
             JSONObject frame=SplitScreenService.snapshot(this);String frameSerial=frame.toString();
             if(!lastFrameSnapshot.equals(frameSerial)){lastFrameSnapshot=frameSerial;emit("wazeState",frame);}
         }catch(Exception error){emit("error",obj("message",message(error)));}
@@ -247,7 +269,7 @@ public final class SidePanelActivity extends Activity {
         finally{gateBusy.set(false);}});
     }
     @Override protected void onDestroy(){
-        destroyed=true;ready=false;visible=false;gateToken="";
+        destroyed=true;apps.cancel();ready=false;visible=false;gateToken="";
         main.removeCallbacksAndMessages(null);io.shutdownNow();
         if(web!=null){web.removeJavascriptInterface("Native");web.stopLoading();web.destroy();web=null;}
         // RadioService and active music sessions deliberately outlive this activity.

@@ -18,6 +18,7 @@ adb shell settings put system user_rotation 0
 adb shell input keyevent 82
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t fixture/build/outputs/apk/debug/fixture-debug.apk
+adb install -r -t playerfixture/build/outputs/apk/debug/playerfixture-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # The instrumentation enables accessibility after it connects UiAutomation.
 # Enabling it here would start a service process that am instrument force-stops.

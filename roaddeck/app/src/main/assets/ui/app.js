@@ -12,8 +12,8 @@
     const native = !!(window.Native && typeof window.Native.post === 'function');
     const panelSettings = /(?:^|[?&])panelSettings=1(?:&|$)/.test(window.location ? window.location.search : '');
     const state = {
-        tab: 'music', touchedTab: false, overlay: '', section: 'general', pickerReturn: null,
-        settings: {musicPackage:'com.spotify.music',musicName:'Spotify',wazeMode:'split',splitAutoStart:true,splitCoverBars:true,splitFrame:true,
+        overlay: '', section: 'general', pickerReturn: null,
+        settings: {musicPackage:'com.spotify.music',musicName:'Spotify',musicAutoResume:true,wazeMode:'split',splitAutoStart:true,splitCoverBars:true,splitFrame:true,
             frameLeft:12,frameTop:12,frameRight:12,frameBottom:12,
             keepScreen:true,gateConfirm:true,radioBuffer:15,tuyaEndpoint:'https://openapi.tuyaeu.com',
             tuyaHome:'',tuyaScene:''},
@@ -42,71 +42,49 @@
         stage.style.left = `${(innerWidth - 1648 * scale) / 2}px`;
         stage.style.top = `${(innerHeight - 928 * scale) / 2}px`;
     }
-    function clock() {
-        const now = new Date();
-        setText('clock', now.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}));
-        const d = now.toLocaleDateString('fr-FR', {weekday:'short', day:'numeric', month:'short', year:'numeric'});
-        setText('date', d.charAt(0).toUpperCase() + d.slice(1));
+    // The local iframe is the actual compact panel. It gets a constrained
+    // subset of the native state without registering a second native bridge.
+    function panel(){
+        if(panelSettings)return null;
+        const frame=$('cockpitPanel');
+        return frame.contentWindow && frame.contentWindow.RoadDeckOverlay;
     }
-    function setTab(tab, user = true) {
-        state.tab = tab; if (user) state.touchedTab = true;
-        for (const item of ['music', 'radio']) {
-            $(item+'Tab').classList.toggle('selected', tab === item);
-            $(item+'Tab').setAttribute('aria-selected', String(tab === item));
+    function relay(type,data){
+        const target=panel();if(target)target.receive({type,data});
+    }
+    function panelPreferences(){
+        const s=state.settings;
+        return {musicName:s.musicName,splitFrame:s.splitFrame,radioBuffer:s.radioBuffer,weatherCity:s.weatherCity,hiddenApps:s.hiddenApps};
+    }
+    function syncPanel(){
+        relay('settings',panelPreferences());relay('favorites',state.favorites);
+        relay('weather',state.weather);relay('state',{music:state.music,radio:state.radio});
+        relay('wazeState',state.waze);
+    }
+    function cockpitCommand(type,data={}){
+        if(panelSettings)return;
+        switch(type){
+            case 'ready':if(panel()){syncPanel();send('cockpitReady');}break;
+            case 'settings':
+                if(data.page==='radioDirectory')radioDirectory();
+                else openSettings(['waze','general','music','weather','gate'].includes(data.page)?data.page:'general');
+                break;
+            case 'radioStep':stepStation(data.direction===-1?-1:1);break;
+            case 'radioControl':if(state.radio.url)send('radioControl',data);else radioDirectory();break;
+            case 'favorites':relay('favorites',state.favorites);break;
+            case 'setHiddenApps':
+                if(Array.isArray(data.items)){
+                    state.settings.hiddenApps=data.items.slice();
+                    send('setHiddenApps',{items:state.settings.hiddenApps});
+                }
+                break;
+            case 'appDrawer':case 'openApp':
+            case 'wazeSetup':case 'openMusic':case 'media':case 'gate':case 'favorite':
+            case 'radioPlay':case 'androidSettings':send(type,data);break;
         }
-        renderMedia();
     }
-    function duration(ms) {
-        if (!Number.isFinite(ms) || ms < 0) return '--:--';
-        const n = Math.floor(ms / 1000); return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;
-    }
-    function renderMedia() {
-        const radio = state.tab === 'radio', m = radio ? state.radio : state.music;
-        $('radioCover').hidden = !radio;
-        const image = !radio && m.art && /^data:image\/(jpeg|png|webp);base64,/.test(m.art) ? m.art : 'cover.webp';
-        if ($('cover').getAttribute('src') !== image) $('cover').setAttribute('src', image);
-        let title, artist, time, progress;
-        if (radio) {
-            title = m.name || 'Choisir une radio';
-            const buffered = Math.max(0, Number(m.buffered) || 0);
-            artist = m.track || (m.url ? m.status || 'Prête à écouter' : 'Radio Internet · recherche et favoris');
-            time = m.loading ? `${buffered} / ${m.initialBuffer || state.settings.radioBuffer} s` : m.url ? `Réserve ${buffered} s` : 'Internet';
-            progress = Math.min(1, buffered / (m.initialBuffer || state.settings.radioBuffer));
-            $('timeline').title = 'Réserve audio réellement disponible';
-        } else {
-            title = m.active ? m.title || 'Lecture en cours' : `Ouvrir ${state.settings.musicName || 'le lecteur'}`;
-            artist = m.active ? m.artist || m.app || '' : m.authorized === false ? 'Autoriser les commandes dans les réglages' : 'Votre musique dans l’application choisie';
-            time = m.duration > 0 ? `${duration(m.position || 0)} / ${duration(m.duration)}` : '--:-- / --:--';
-            progress = m.duration > 0 ? (m.position || 0) / m.duration : 0;
-            $('timeline').title = m.seekable ? 'Changer la position' : 'Position de lecture';
-        }
-        $('trackTitle').textContent = title; $('trackArtist').textContent = artist;
-        $('mediaTime').textContent = time;
-        $('progress').style.width = `${Math.max(0,Math.min(1,progress || 0))*100}%`;
-        const playing = radio ? m.wanted || m.playing : m.playing;
-        $('playButton').querySelector('use').setAttribute('href', playing ? '#pause' : '#play');
-        $('playButton').classList.toggle('loading', !!(radio && m.loading));
-        $('playButton').setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
-        $('favoriteButton').classList.toggle('selected', !!(radio && state.favorites.some(f => f.url === m.url)));
-        $('favoriteButton').setAttribute('aria-label', radio ? 'Ajouter ou retirer des favoris radio' : 'Gérer les favoris dans l’application musicale');
-    }
-    const descriptions = new Map([[0,'Ciel dégagé'],[1,'Peu nuageux'],[2,'Partiellement nuageux'],[3,'Couvert'],[45,'Brouillard'],[48,'Brouillard givrant'],[51,'Bruine faible'],[53,'Bruine'],[55,'Bruine dense'],[56,'Bruine verglaçante'],[57,'Bruine verglaçante'],[61,'Pluie faible'],[63,'Pluie'],[65,'Pluie forte'],[66,'Pluie verglaçante'],[67,'Pluie verglaçante'],[71,'Neige faible'],[73,'Neige'],[75,'Neige forte'],[77,'Grains de neige'],[80,'Averses'],[81,'Averses'],[82,'Fortes averses'],[85,'Averses de neige'],[86,'Fortes averses de neige'],[95,'Orage'],[96,'Orage avec grêle'],[99,'Orage avec grêle']]);
-    function renderWeather() {
-        const w = state.weather, hasData = typeof w.temperature === 'number';
-        if (!hasData) {
-            $('weatherTemp').textContent='-- °C';
-            $('weatherDescription').textContent=w.error?'Météo indisponible':state.settings.weatherCity?'Actualisation…':'Choisir une ville';
-            $('weatherRange').textContent='↑ -- °C   ↓ -- °C';
-            $('weatherCity').textContent=state.settings.weatherCity||'Open-Meteo'; return;
-        }
-        $('weatherTemp').textContent=`${Math.round(w.temperature)} °C`;
-        $('weatherDescription').textContent=descriptions.get(w.code)||'Conditions météo';
-        $('weatherRange').textContent=`↑ ${Math.round(w.high)} °C   ↓ ${Math.round(w.low)} °C`;
-        const stale=Date.now()-w.updatedAt>1800000 || w.error;
-        const stamp=new Date(w.updatedAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-        $('weatherCity').textContent=`${w.city || ''} · ${stale?'ancienne donnée · ':''}${stamp} · Open-Meteo`;
-        const icon=w.code===0||w.code===1?'#sun':w.code>=51&&w.code<=67||w.code>=80?'#rain':'#cloud';
-        $('weatherIcon').querySelector('use').setAttribute('href',icon);
+    function notifySettings(open){
+        if(native&&!panelSettings)send('settingsVisibility',{open});
     }
     function fillSettings() {
         const form=$('settingsForm');
@@ -130,14 +108,14 @@
         if(native)send('saveSettings',values);
         else {
             delete values.tuyaSecret; delete values.clearSecret;
-            Object.assign(state.settings,values);fillSettings();renderMedia();renderWeather();
+            Object.assign(state.settings,values);fillSettings();relay('settings',panelPreferences());
             $('saveStatus').textContent='Aperçu uniquement — rien transmis ni enregistré sur Android';
             notify('Réglages d’aperçu uniquement. Aucun compte n’a été connecté.');
         }
         return true;
     }
     function openSettings(section='general') {
-        const wasSettings=state.overlay==='settings';state.overlay='settings';state.section=section;
+        const wasSettings=state.overlay==='settings';state.overlay='settings';state.section=section;notifySettings(true);
         $('overlay').hidden=false;$('dialogTitle').textContent='Réglages';$('settingsLayout').hidden=false;$('picker').hidden=true;
         if(!wasSettings)fillSettings();
         for(const page of document.querySelectorAll('[data-page]'))page.hidden=page.dataset.page!==section;
@@ -151,10 +129,10 @@
             if(state.overlay&&state.overlay!=='settings') {openSettings(state.pickerReturn||state.section||'general');return;}
             send('closePanelSettings');return;
         }
-        $('overlay').hidden=true;state.overlay='';
+        const wasOpen=!!state.overlay;$('overlay').hidden=true;state.overlay='';if(wasOpen)notifySettings(false);
     }
     function showPicker(title,mode) {
-        state.overlay=mode;$('overlay').hidden=false;$('dialogTitle').textContent=title;
+        state.overlay=mode;notifySettings(true);$('overlay').hidden=false;$('dialogTitle').textContent=title;
         $('settingsLayout').hidden=true;$('picker').hidden=false;
         $('radioSearchControls').hidden=mode!=='radio';$('manualRadioForm').hidden=true;
         replaceContents($('pickerResults'));
@@ -181,8 +159,12 @@
                 Object.assign(state.settings,{musicPackage:app.package,musicName:app.name});
                 saveSettings({musicPackage:app.package,musicName:app.name});
                 if(back)openSettings(back);else closeOverlay();
-                renderMedia();
-            }else {send('openApp',{package:app.package});closeOverlay();}
+                relay('settings',panelPreferences());
+            }else {
+                const launch={package:app.package};
+                if(app.component)launch.component=app.component;
+                send('openApp',launch);closeOverlay();
+            }
         }));
         if(!list.children.length)empty(list,'Aucune application trouvée.');
     }
@@ -202,7 +184,7 @@
         for(const station of stations) {
             const description=favorites?'Favori':`${station.codec||'Audio'}${station.bitrate?' · '+station.bitrate+' kb/s':''}${station.hls?' · HLS':''}`;
             list.append(resultButton(station.name,description,()=>{
-                if(send('radioPlay',station)){setTab('radio');closeOverlay();}
+                if(send('radioPlay',station)){relay('showRadio',{});closeOverlay();}
             }));
         }
         if(!list.children.length)empty(list,favorites?'Aucun favori. Touchez le cœur pendant l’écoute d’une station.':'Aucune station trouvée. Essayez un autre nom ou désactivez le filtre France.');
@@ -213,27 +195,22 @@
         const message=state.waze.message||(state.waze.accessibilityGranted?'Assistant activé. Affichez Waze à gauche.':'Activez l’assistant d’écran partagé dans les réglages.');
         setText('wazeHint',message);
         setText('wazeSetupStatus',message);
-        setText('wazeStatus',state.waze.message||'');
+        const needsSetup=state.waze.serviceConnected===false&&!state.waze.requested;
+        $('setupAssistant').hidden=!needsSetup;
+        setText('setupAssistant',state.waze.accessibilityGranted?'Vérifier l’assistant':'Activer l’assistant');
+        relay('wazeState',state.waze);
         setText('frameStatus',typeof state.waze.frameStatus==='string'&&state.waze.frameStatus.trim()?state.waze.frameStatus:'Habillage : état non déterminé.');
         setText('barMaskStatus',typeof state.waze.barMaskStatus==='string'&&state.waze.barMaskStatus.trim()?state.waze.barMaskStatus:'Barres Android : état non déterminé.');
     }
-    function previousOrNext(direction) {
-        if(state.tab==='music'){send('media',{action:direction>0?'next':'previous'});return;}
+    function stepStation(direction) {
         const favorites=state.favorites;
         if(!favorites.length){notify('Ajoutez des radios aux favoris pour passer de l’une à l’autre.');return;}
         let i=favorites.findIndex(s=>s.url===state.radio.url);if(i<0)i=direction>0?-1:0;
         send('radioPlay',favorites[(i+direction+favorites.length)%favorites.length]);
     }
-    function source() {if(state.tab==='music')send('openMusic');else radioDirectory();}
     const actions={
-        settings:()=>openSettings(),weatherSettings:()=>openSettings('weather'),gateSettings:()=>openSettings('gate'),
-        close:closeOverlay,waze:()=>openWaze(false),musicTab:()=>setTab('music'),radioTab:()=>setTab('radio'),
-        mediaPanel:()=>{if(state.tab==='music')chooseApps('music');else radioDirectory();},
-        sources:()=>state.tab==='music'?chooseApps('music'):radioDirectory(),
-        apps:()=>chooseApps('open'),chooseMusic:()=>chooseApps('music'),openSource:source,
-        previous:()=>previousOrNext(-1),next:()=>previousOrNext(1),
-        play:()=>{if(state.tab==='music')send('media',{action:'toggle'});else if(state.radio.url)send('radioControl',{action:'toggle'});else radioDirectory();},
-        favorite:()=>{if(state.tab==='radio'){if(state.radio.url)send('favorite',state.radio);else notify('Choisissez d’abord une radio.');}else{send('openMusic');}},
+        settings:()=>openSettings(),navigationSettings:()=>openSettings('waze'),
+        close:closeOverlay,waze:()=>openWaze(false),apps:()=>chooseApps('open'),chooseMusic:()=>chooseApps('music'),
         gate:()=>send('gate'),radioDirectory,searchRadio,
         showFavorites:()=>showStations(state.favorites,true),
         manualRadio:()=>{$('manualRadioForm').hidden=!$('manualRadioForm').hidden;},
@@ -241,7 +218,7 @@
             const url=$('manualUrl').value.trim(),name=$('manualName').value.trim()||'Ma radio';
             try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw new Error();}
             catch(e){notify('Saisissez une adresse de flux http(s), sans identifiants.',true);return;}
-            if(send('radioPlay',{url,name,hls:/\.m3u8(?:\?|$)/i.test(url)})){setTab('radio');closeOverlay();}
+            if(send('radioPlay',{url,name,hls:/\.m3u8(?:\?|$)/i.test(url)})){relay('showRadio',{});closeOverlay();}
         },
         searchCities:()=>{
             const query=$('cityQuery').value.trim();if(query.length<2){notify('Saisissez au moins deux caractères.');return;}
@@ -262,42 +239,37 @@
         if(button && actions[button.dataset.act]){event.preventDefault();actions[button.dataset.act]();}
     });
     $('settingsForm').addEventListener('submit',event=>{event.preventDefault();saveSettings();});
-    $('timeline').addEventListener('click',event=>{
-        if(state.tab!=='music'||!state.music.seekable||!state.music.duration)return;
-        const box=$('timeline').getBoundingClientRect();
-        const fraction=Math.max(0,Math.min(1,(event.clientX-box.left)/box.width));
-        send('media',{action:'seek',position:Math.round(fraction*state.music.duration)});
-    });
     $('radioQuery').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();searchRadio();}});
     $('cityQuery').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();actions.searchCities();}});
     document.addEventListener('keydown',event=>{if(event.key==='Escape')closeOverlay();});
     window.RoadDeck={
-        openWaze, openSettings, radioDirectory,
-        back:()=>{if(state.overlay||panelSettings)closeOverlay();else openSettings();},
+        openWaze, openSettings, radioDirectory, cockpitCommand,
+        back:()=>{
+            if(state.overlay||panelSettings){closeOverlay();return;}
+            const target=panel();
+            if(!target||(!target.dismissDrawer()&&!target.dismissModal()))openSettings();
+        },
         receive:message=>{
             const data=message.data||{};
             switch(message.type){
                 case 'settings':
-                    state.settings={...state.settings,...data};fillSettings();renderMedia();renderWeather();
+                    state.settings={...state.settings,...data};fillSettings();relay('settings',panelPreferences());
                     state.initialized=true; // Automatic startup belongs to the native activity lifecycle.
                     break;
                 case 'saved': $('settingsForm').elements.tuyaSecret.value='';$('saveStatus').textContent=data.message||'Enregistré';notify(data.message);break;
                 case 'state':
                     state.music=data.music||{};state.radio=data.radio||{};
-                    $('networkDot').classList.toggle('online',!!data.online);
-                    $('networkDot').title=data.online?'Internet disponible':'Internet indisponible ou non vérifié';
-                    if(state.radio.wanted&&!state.touchedTab)setTab('radio',false);else renderMedia();break;
-                case 'favorites':state.favorites=Array.isArray(data)?data:[];renderMedia();break;
-                case 'weather':state.weather=data;renderWeather();break;
+                    relay('state',data);break;
+                case 'favorites':state.favorites=Array.isArray(data)?data:[];relay('favorites',state.favorites);break;
+                case 'weather':state.weather=data;relay('weather',data);break;
                 case 'notice':notify(data.message);break;
                 case 'error':notify(data.message,true);break;
                 case 'gateState':
-                    $('gateButton').disabled=!!data.busy;$('gateButton').textContent=data.busy?'Envoi…':'Ouvrir';
-                    $('gateStatus').textContent=data.message||'';
-                    if(!data.busy)notify(data.message,!!data.error);break;
+                    relay('gateState',data);if(!panel()&&!data.busy)notify(data.message,!!data.error);break;
                 case 'radioResults':
                     if(data.request!==state.radioRequest||state.overlay!=='radio')break;
                     if(data.error){empty($('pickerResults'),data.error);notify(data.error,true);}else showStations(data.stations||[]);break;
+                case 'appDrawer':relay('appDrawer',data);break;
                 case 'apps':showApps(data);break;
                 case 'cities':
                     if(data.request!==state.cityRequest||state.overlay!=='settings')break;
@@ -348,8 +320,11 @@
             }
         }
     };
-    addEventListener('resize',layout);layout();clock();setInterval(clock,1000);setInterval(renderWeather,60000);
-    $('previewBadge').hidden=native;fillSettings();renderMedia();renderWeather();
+    addEventListener('resize',layout);layout();fillSettings();
     if(panelSettings)openSettings('general');
+    else {
+        $('cockpit').hidden=false;
+        $('cockpitPanel').setAttribute('src','overlay.html?cockpit=1');
+    }
     if(native)send('ready');
 })();

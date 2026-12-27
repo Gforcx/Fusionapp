@@ -1,0 +1,81 @@
+/* The scenic layer is isolated from the controls, with dark shores for their labels. */
+#weatherCard { isolation:isolate; }
+#weatherScene {
+    --wx-top:#244e88; --wx-horizon:#90b8eb; --wx-base:#17284d;
+    --wx-far:#44689a; --wx-mid:#304777; --wx-ice:#c0e0fc;
+    --wx-light:#f5fbff; --wx-shade:#a6c8e8; --wx-halo:rgba(255,215,145,.66);
+    display:block; position:absolute; top:0; right:0; bottom:0; left:0; z-index:-1;
+    overflow:hidden; border-radius:inherit; pointer-events:none; contain:paint;
+    background:radial-gradient(ellipse 42% 95% at 45% 36%,var(--wx-halo),transparent 91%),
+               linear-gradient(175deg,var(--wx-top) 1%,var(--wx-horizon) 76%,var(--wx-base));
+}
+#weatherScene[data-weather="clear"],#weatherScene[data-weather="fair"] {
+    --wx-top:#2c6bb1; --wx-horizon:#8fcde8; --wx-far:#537cb2;
+}
+#weatherScene[data-weather="partly"] {
+    --wx-halo:rgba(255,218,162,.5); --wx-top:#345587; --wx-horizon:#83b0dd;
+}
+#weatherScene[data-weather="cloudy"],#weatherScene[data-weather="fog"] {
+    --wx-top:#435a7a; --wx-horizon:#8ba3b7; --wx-far:#718da8; --wx-mid:#475f7a;
+    --wx-base:#253452; --wx-light:#e4eff8; --wx-shade:#88a3bf; --wx-halo:rgba(188,220,239,.52);
+}
+#weatherScene[data-weather="rain"],#weatherScene[data-weather="drizzle"] {
+    --wx-top:#243950; --wx-horizon:#456e8d; --wx-far:#385878; --wx-mid:#254466;
+    --wx-base:#162c48; --wx-light:#c2d7e8; --wx-shade:#5e819e; --wx-halo:rgba(77,154,199,.58);
+}
+#weatherScene[data-weather="snow"] {
+    --wx-top:#35547b; --wx-horizon:#78a4c7; --wx-far:#88abca; --wx-mid:#54779d;
+    --wx-base:#29466c; --wx-light:#fff; --wx-shade:#a7c7df; --wx-halo:rgba(180,217,247,.51);
+}
+#weatherScene[data-weather="storm"] {
+    --wx-top:#222d56; --wx-horizon:#605186; --wx-far:#484676; --wx-mid:#303563;
+    --wx-base:#1a203e; --wx-light:#aaadce; --wx-shade:#525478; --wx-halo:rgba(139,113,230,.51);
+}
+#weatherScene[data-night="true"] {
+    --wx-top:#101932; --wx-horizon:#3b4b82; --wx-far:#344378; --wx-mid:#262f56;
+    --wx-base:#121b38; --wx-ice:#92b3e4; --wx-light:#a6bfe3; --wx-shade:#4d6091; --wx-halo:rgba(100,125,214,.45);
+}
+#weatherScene[data-night="true"][data-weather="storm"] {
+    --wx-top:#131731; --wx-horizon:#3c3464; --wx-halo:rgba(122,104,214,.43);
+}
+#weatherScene[data-weather="unknown"],#weatherScene:not([data-scene]) {
+    --wx-top:#161e38; --wx-horizon:#364776; --wx-far:#313f69; --wx-mid:#222c50;
+    --wx-base:#151e37; --wx-ice:#657eb1; --wx-halo:rgba(115,100,188,.27);
+}
+#weatherScene > svg,#weatherScene > i {
+    display:block; position:absolute; left:0; top:0; width:100%; height:100%;
+    margin:0; padding:0; border:0; pointer-events:none;
+}
+#weatherScene > .wx-emblem {
+    left:26%; width:38%; height:76%; top:1%; overflow:visible;
+}
+#weatherScene > .wx-protect {
+    background:linear-gradient(90deg,rgba(8,14,33,.88),rgba(8,14,34,.64) 22%,rgba(9,16,31,.08) 37%,
+                rgba(9,16,31,.07) 52%,rgba(9,15,34,.57) 66%,rgba(7,12,30,.89)),
+               linear-gradient(0deg,rgba(7,11,26,.36),transparent 38%);
+}
+#weatherScene .wx-drift { animation:wx-drift 17s ease-in-out infinite alternate; }
+#weatherScene .wx-pulse { animation:wx-pulse 8s ease-in-out infinite alternate; }
+#weatherScene .wx-stars { animation:wx-stars 9s ease-in-out infinite alternate; }
+#weatherScene .wx-bolt { animation:wx-bolt 7s ease-in-out infinite; }
+#weatherScene > .wx-mist {
+    left:-12%; width:124%;
+    background:linear-gradient(177deg,transparent 37%,rgba(208,228,244,.18) 49%,transparent 55%,rgba(179,213,236,.36) 61%,transparent 73%),
+               linear-gradient(183deg,transparent 44%,rgba(193,223,248,.26) 62%,transparent 80%);
+    animation:wx-mist 15s ease-in-out infinite alternate;
+}
+#weatherScene > .wx-fall {
+    left:-3%; top:-100%; width:106%; height:200%; opacity:.70;
+    animation:wx-fall 2.4s linear infinite;
+}
+#weatherScene[data-weather="drizzle"] > .wx-fall { animation-duration:3.5s; opacity:.53; }
+#weatherScene[data-weather="snow"] > .wx-fall { animation-duration:9s; opacity:.94; }
+#weatherScene[data-weather="storm"] > .wx-fall { animation-duration:1.9s; }
+#weatherScene.wx-paused * { animation-play-state:paused; }
+@keyframes wx-drift { from {transform:translateX(-4px)} to {transform:translateX(7px)} }
+@keyframes wx-pulse { from {opacity:.68} to {opacity:1} }
+@keyframes wx-stars { from {opacity:.60} to {opacity:.95} }
+@keyframes wx-bolt { 0%,64%,100% {opacity:.68} 77% {opacity:1} }
+@keyframes wx-mist { from {transform:translateX(-6%)} to {transform:translateX(6%)} }
+@keyframes wx-fall { from {transform:translateY(0)} to {transform:translateY(50%)} }
+@media (prefers-reduced-motion:reduce) { #weatherScene * { animation:none !important; } }

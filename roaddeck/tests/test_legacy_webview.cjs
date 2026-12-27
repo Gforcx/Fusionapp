@@ -19,7 +19,7 @@ try {
     new Function('exports', 'module', source)(module.exports, module);
     acorn = module.exports;
 }
-for (const filename of ['app.js', 'overlay.js']) {
+for (const filename of ['app.js', 'overlay.js', 'weatherScene.js']) {
     const source = fs.readFileSync(path.join(assets, filename), 'utf8');
     acorn.parse(source, {ecmaVersion: 2019});
     assert.ok(!/replaceChildren|\?\./.test(source), 'New-only syntax/API remains in ' + filename);
@@ -76,6 +76,7 @@ class Element {
     }
     querySelectorAll() { return []; }
     getBoundingClientRect() { return {left: 0, top: 0, width: 400, height: 400}; }
+    blur() {}
     checkValidity() { return true; }
     reportValidity() { return true; }
     closest(selector) {
@@ -106,6 +107,7 @@ function load(filename, options = {}) {
         innerWidth: options.width || 1280,
         innerHeight: options.height || 800,
         location: {search: options.search || ''},
+        parent: options.parent,
         addEventListener() {},
         setTimeout: fn => {timers.set(++timerId, fn); return timerId;},
         clearTimeout: id => timers.delete(id),
@@ -116,6 +118,9 @@ function load(filename, options = {}) {
     };
     context.window = context;
     vm.createContext(context);
+    if(filename==='overlay.js'){
+        vm.runInContext(fs.readFileSync(path.join(assets, 'weatherScene.js'), 'utf8'), context, {filename:'weatherScene.js'});
+    }
     vm.runInContext(fs.readFileSync(path.join(assets, filename), 'utf8'), context, {filename});
     function clickAction(action) {
         const element = new Element();
@@ -148,7 +153,8 @@ rd.receive({type: 'apps', data: {purpose: 'open', items: [
 ]}});
 check(main.get('pickerResults').children.length === 2, 'Application results replace loading placeholder');
 main.get('pickerResults').children[0].click();
-check(main.calls[main.calls.length - 1].type === 'openApp', 'Application selection still dispatches native command');
+check(main.calls[main.calls.length - 2].type === 'openApp' && main.calls[main.calls.length - 2].data.package === 'com.spotify.music' &&
+   main.calls[main.calls.length - 1].type === 'settingsVisibility' && main.calls[main.calls.length - 1].data.open === false, 'Application selection dispatches the chosen package then closes the picker');
 
 rd.radioDirectory();
 check(main.get('pickerResults').children.length === 1, 'Empty radio directory replaces application rows');
@@ -158,7 +164,8 @@ const request = main.calls[main.calls.length - 1].data.request;
 rd.receive({type: 'radioResults', data: {request, stations: [{name: 'FIP', url: 'https://example.invalid/fip'}]}});
 check(main.get('pickerResults').children.length === 1 && main.get('pickerResults').children[0].children[0].textContent === 'FIP', 'Radio search replaces loading row');
 main.get('pickerResults').children[0].click();
-check(main.calls[main.calls.length - 1].type === 'radioPlay', 'Radio result still dispatches radioPlay');
+check(main.calls[main.calls.length - 2].type === 'radioPlay' && main.calls[main.calls.length - 2].data.name === 'FIP' &&
+    main.calls[main.calls.length - 1].type === 'settingsVisibility' && main.calls[main.calls.length - 1].data.open === false, 'Radio result dispatches selected station then closes the picker');
 
 rd.openSettings('weather');
 main.get('cityQuery').value = 'Paris';

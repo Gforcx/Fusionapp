@@ -24,6 +24,7 @@ import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
@@ -57,6 +58,14 @@ public final class SplitScreenService extends AccessibilityService {
     private static final String SPLIT_UNAVAILABLE_MESSAGE = "La commande d’écran partagé n’est pas disponible actuellement pour RoadDeck.";
     private static volatile SplitScreenService instance;
     private static volatile String lastState = "{}";
+    // Main-thread only. Neither registration holds an Activity after it is gone.
+    private static WeakReference<Runnable> entryWatcher = new WeakReference<>(null);
+    private static WeakReference<Activity> panelDecor = new WeakReference<>(null);
+    private static WeakReference<Activity> settingsDecor = new WeakReference<>(null);
+    private static boolean renderedPanel;
+    private long reattachUntil, panelReturnUntil;
+    private boolean reattachQueued;
+    private final Runnable reattach = this::restoreVisiblePair;
 
     private enum Phase {
         IDLE, WAIT_WAZE, WAIT_CLEAR_EXISTING, WAIT_DOCK_WAZE,
@@ -98,7 +107,18 @@ public final class SplitScreenService extends AccessibilityService {
     private StartupLoadingView startupView;
     private SplitGeometry.Box startupBounds;
     private final Set<Integer> startupWindowIds = new HashSet<>();
-    private boolean startupSession, startupPlacementConfirmed, startupDrawn, startupReleaseQueued, startupSuspended;
+    private static final long STARTUP_STABLE_MS = 450;
+    private boolean startupSession, startupPlacementConfirmed, startupDrawn, startupSuspended;
+    private long startupStableSince, lastStartupStableMs, musicConfirmedAt;
+    private boolean musicFrameRendered;
+    public static void musicFrameReady(){
+        SplitScreenService service=instance;
+        if(service!=null&&service.startupSession){
+            service.musicFrameRendered=true;
+            service.enqueue(0);
+        }
+    }
+    private int startupStableSignature;
     private long startupGeneration, startupReadyDeadline, startupFocusPausedAt;
     private String startupError = "";
     private WeakReference<Activity> startupActivity;
@@ -121,11 +141,30 @@ public final class SplitScreenService extends AccessibilityService {
             drive();
             if (pending()) enqueue(180);
             else if (phase == Phase.RUNNING
-                    && (startupSession || active || SystemClock.uptimeMillis() - lastGoodPairAt < 1500)) enqueue(900);
+                    && (startupSession || active || SystemClock.uptimeMillis() - lastGoodPairAt < 1500
+                        || SystemClock.uptimeMillis() < panelReturnUntil)) enqueue(900);
         }
     };
 
     public static boolean isConnected() { return instance != null; }
+
+    /** MainActivity owns the pending launch and checks visibility, focus and cancellation. */
+    public static void watchConnection(Runnable watcher) {
+        entryWatcher = new WeakReference<>(watcher);
+    }
+
+    public static void unwatchConnection(Runnable watcher) {
+        if (entryWatcher.get() == watcher) entryWatcher.clear();
+    }
+
+    private void signalConnectionChange() {
+        WeakReference<Runnable> registration = entryWatcher;
+        if (registration.get() == null) return;
+        handler.post(() -> {
+            Runnable watcher = registration.get();
+            if (watcher != null && registration == entryWatcher) watcher.run();
+        });
+    }
 
     /** Settings affect decoration only; they never resize or reopen either task. */
     public static void settingsChanged() {
@@ -206,23 +245,36 @@ public final class SplitScreenService extends AccessibilityService {
      * Accessibility overlay insets may be zero even while Android's bars remain.
      */
     public static void onAppInsets(Activity activity) {
-        SplitScreenService service = instance;
-        if (service == null || activity == null) return;
+        if (activity == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            service.handler.post(() -> onAppInsets(activity));
+            activity.runOnUiThread(() -> onAppInsets(activity));
             return;
         }
+        if (activity instanceof SidePanelActivity) {
+            if (panelDecor.get() != activity) panelDecor = new WeakReference<>(activity);
+        } else if (activity instanceof PanelSettingsActivity) {
+            if (settingsDecor.get() != activity) settingsDecor = new WeakReference<>(activity);
+        }
+        SplitScreenService service = instance;
+        if (service == null) return;
         service.readBarInsets(activity);
+        service.considerRestoringPair();
     }
 
     /** A rendered right panel, not a timer, permits the startup curtain to leave. */
     public static void onPanelReady(boolean ready) {
+        renderedPanel = ready;
         SplitScreenService service = instance;
         if (service == null) return;
         service.handler.post(() -> {
             if (instance != service) return;
             service.panelReady = ready;
+            if (!ready) {
+                service.startupStableSince = 0;
+                service.stopRestoringPair();
+            }
             if (service.pending() || service.phase == Phase.RUNNING) service.enqueue(0);
+            else if (ready) service.considerRestoringPair();
         });
     }
 
@@ -285,8 +337,17 @@ public final class SplitScreenService extends AccessibilityService {
             if (instance != service) return;
             service.panelVisible = visible;
             if (visible) service.panelMultiWindow = multiWindow;
+            if (!visible || !multiWindow) service.stopRestoringPair();
+            // After a player has occupied the right pane for some time the
+            // previous geometry is stale. Retry unresolved window owners only
+            // while our panel is returning, without relaunching either task.
+            if (service.phase == Phase.RUNNING) {
+                service.panelReturnUntil = visible && multiWindow
+                        ? SystemClock.uptimeMillis() + 8000 : 0;
+            }
             // Do not close or undock on onStop: Settings and configuration changes also stop it.
             if (service.pending() || service.phase == Phase.RUNNING) service.enqueue(60);
+            else if (visible && multiWindow) service.considerRestoringPair();
         });
     }
 
@@ -296,13 +357,18 @@ public final class SplitScreenService extends AccessibilityService {
         catch (JSONException ignored) { out = new JSONObject(); }
         try {
             boolean connected = isConnected();
+            boolean granted = connected || accessibilityEnabled(context);
             out.put("mode", "split");
-            out.put("accessibilityGranted", connected || accessibilityEnabled(context));
+            out.put("accessibilityGranted", granted);
             out.put("serviceConnected", connected);
+            out.put("waitingForService", granted && !connected);
             out.put("frameEnabled", new Config(context).bool("splitFrame", true));
             if (!connected) {
                 out.put("startupVisible", false);
+                out.put("startupPending", false);
+                out.put("panelReady", false);
                 out.put("barMaskVisible", false);
+                out.put("barSignalVisible", false);
                 out.put("frameVisible", false);
                 out.put("frameStatus", "Habillage arrêté : service d’accessibilité non connecté.");
                 out.put("framePreview", false);
@@ -311,8 +377,8 @@ public final class SplitScreenService extends AccessibilityService {
                 out.put("splitActionAvailability", "unknown");
                 out.put("active", false);
                 out.put("requested", false);
-                out.put("message", accessibilityEnabled(context)
-                        ? "Autorisation accordée, mais service RoadDeck non connecté. Consultez le diagnostic dans Informations."
+                out.put("message", granted
+                        ? "Assistant autorisé. En attente de sa connexion par Android…"
                         : ENABLE_MESSAGE);
             }
             if (!out.has("active")) out.put("active", false);
@@ -331,13 +397,27 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     private static boolean accessibilityEnabled(Context context) {
+        ComponentName wanted = new ComponentName(context, SplitScreenService.class);
         try {
             String enabled = Settings.Secure.getString(context.getContentResolver(),
                     Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            if (enabled == null) return false;
-            ComponentName wanted = new ComponentName(context, SplitScreenService.class);
-            for (String item : enabled.split(":"))
-                if (wanted.equals(ComponentName.unflattenFromString(item))) return true;
+            if (enabled != null) {
+                for (String item : enabled.split(":"))
+                    if (wanted.equals(ComponentName.unflattenFromString(item.trim()))) return true;
+                return false;
+            }
+        } catch (RuntimeException ignored) { }
+        // Some ROMs withhold the raw setting. Consult Android's public list,
+        // never the overall accessibility switch or an unrelated service.
+        try {
+            AccessibilityManager manager = context.getSystemService(AccessibilityManager.class);
+            if (manager != null) {
+                for (AccessibilityServiceInfo info : manager.getEnabledAccessibilityServiceList(
+                        AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+                    if (info != null && info.getId() != null
+                            && wanted.equals(ComponentName.unflattenFromString(info.getId()))) return true;
+                }
+            }
         } catch (RuntimeException ignored) { }
         return false;
     }
@@ -351,7 +431,6 @@ public final class SplitScreenService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
-        instance = this;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         systemBarMask = new SystemBarMask(this, windowManager, this::revealBars, this::publish);
         readFrameSettings();
@@ -370,8 +449,72 @@ public final class SplitScreenService extends AccessibilityService {
         // Binding alone never starts another app. MainActivity owns enabled auto-start.
         phase = Phase.IDLE;
         active = false;
+        instance = this;
+        requestStartedAt = 0;
+        reattachUntil = 0;
+        message = "Prêt à ouvrir Waze à gauche et RoadDeck à droite.";
         refreshSplitActionAvailability();
         publish();
+        considerRestoringPair();
+        signalConnectionChange();
+    }
+
+    /** Android may restore the two tasks before binding the accessibility service.
+     * Reattach only to a currently visible, rendered right panel and a measured
+     * Waze-left pair. This path never opens an app or sends a global action.
+     */
+    private void considerRestoringPair() {
+        if (instance != this || phase != Phase.IDLE || requestStartedAt != 0
+                || !renderedPanel || reattachQueued) return;
+        if (visiblePanel() == null) return;
+        long now = SystemClock.uptimeMillis();
+        if (reattachUntil == 0) reattachUntil = now + 12000;
+        if (now >= reattachUntil) return;
+        reattachQueued = true;
+        handler.post(reattach);
+    }
+
+    // A player can replace the right pane during a service bind. Give each
+    // subsequent panel appearance its own finite window for resolving owners.
+    private void stopRestoringPair() {
+        if (phase != Phase.IDLE || requestStartedAt != 0) return;
+        handler.removeCallbacks(reattach);
+        reattachQueued = false;
+        reattachUntil = 0;
+    }
+
+    private static Activity visiblePanel() {
+        Activity activity = settingsDecor.get();
+        if (visibleActivity(activity) && activity.isInMultiWindowMode()) return activity;
+        activity = panelDecor.get();
+        return visibleActivity(activity) && activity.isInMultiWindowMode() ? activity : null;
+    }
+
+    private void restoreVisiblePair() {
+        reattachQueued = false;
+        if (instance != this || phase != Phase.IDLE || requestStartedAt != 0
+                || !renderedPanel || SystemClock.uptimeMillis() >= reattachUntil) return;
+        Activity activity = visiblePanel();
+        if (activity == null) return;
+        readBarInsets(activity);
+        Observation observed = observe();
+        if (observed.divider && !observed.keyguardLocked && !observed.focusedSystemWindow
+                && (observed.wazeFocused || observed.panelFocused)
+                && measuredPair(observed).arrangement == SplitGeometry.WAZE_LEFT) {
+            panelVisible = panelMultiWindow = panelReady = true;
+            latest = observed;
+            phase = Phase.RUNNING;
+            active = true;
+            lastGoodPairAt = SystemClock.uptimeMillis();
+            message = "Waze à gauche, RoadDeck à droite.";
+            enqueue(0);
+            publish();
+            return;
+        }
+        // Window owners are resolved asynchronously. Stop on expiry, departure,
+        // user actions or disconnect even if the vendor never identifies them.
+        reattachQueued = true;
+        handler.postDelayed(reattach, 400);
     }
 
     @Override public void onSystemActionsChanged() {
@@ -451,7 +594,21 @@ public final class SplitScreenService extends AccessibilityService {
         publish();
     }
 
+    @Override public boolean onUnbind(Intent intent) {
+        disconnect();
+        return super.onUnbind(intent);
+    }
+
     @Override public void onDestroy() {
+        disconnect();
+        super.onDestroy();
+    }
+
+    private void disconnect() {
+        if (instance != this) return;
+        instance = null;
+        handler.removeCallbacks(reattach);
+        reattachQueued = false;
         cancelScans();
         removeStartup();
         if (systemBarMask != null) systemBarMask.destroy();
@@ -460,13 +617,12 @@ public final class SplitScreenService extends AccessibilityService {
         // Queued copies still run their finally/recycle path; the generation
         // check skips all queries belonging to this disconnected service.
         if (ownerReader != null) ownerReader.shutdown();
-        if (instance == this) instance = null;
         splitActionAvailability = "unknown";
         active = false;
         phase = Phase.IDLE;
         message = "Service RoadDeck déconnecté.";
         publish();
-        super.onDestroy();
+        signalConnectionChange();
     }
 
     private boolean startPair(Activity activity) {
@@ -510,6 +666,9 @@ public final class SplitScreenService extends AccessibilityService {
         closePanelTasks();
         overallDeadline = SystemClock.uptimeMillis() + 55000;
         startupSession = true;
+        lastStartupStableMs = 0;
+        musicConfirmedAt = 0;
+        musicFrameRendered = false;
         startupError = "";
         startupActivity = new WeakReference<>(activity);
         enter(Phase.WAIT_WAZE, 12000, "Ouverture de Waze…");
@@ -531,15 +690,22 @@ public final class SplitScreenService extends AccessibilityService {
         showStartup();
         // A failed overlay must not prevent a valid split. Never wait indefinitely
         // for a compositor callback on a vendor ROM that refuses this surface.
-        handler.postDelayed(() -> {
-            if (startupGeneration == generation && pendingFirstLaunch != null) {
-                if (!startupPlacementConfirmed) {
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (startupGeneration != generation || pendingFirstLaunch == null) return;
+                if (startupSuspended) {
+                    // A suspended surface is intentional, e.g. Android's fullscreen hint.
+                    // The coordinator's overall deadline still bounds the wait.
+                    handler.postDelayed(this, 500);
+                    return;
+                }
+                if (!startupPlacementConfirmed || !startupDrawn) {
                     startupError = "Écran de chargement non confirmé par Android.";
                     detachStartupView();
                 }
                 runFirstLaunch();
             }
-        }, 1200);
+        }, 4000);
         enqueue(180);
         return true;
     }
@@ -553,7 +719,7 @@ public final class SplitScreenService extends AccessibilityService {
         startupView = new StartupLoadingView(this, this::cancelStartupInternal);
         startupView.setStage(message);
         startupView.setAlpha(0f);
-        startupPlacementConfirmed = startupDrawn = startupReleaseQueued = startupSuspended = false;
+        startupPlacementConfirmed = startupDrawn = startupSuspended = false;
         final StartupLoadingView candidate = startupView;
         candidate.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
@@ -570,12 +736,15 @@ public final class SplitScreenService extends AccessibilityService {
             publish();
         });
         candidate.getViewTreeObserver().addOnDrawListener(new ViewTreeObserver.OnDrawListener() {
+            private boolean scheduled;
             @Override public void onDraw() {
-                if (candidate != startupView || !startupPlacementConfirmed || startupSuspended || startupDrawn) return;
-                startupDrawn = true;
+                if (candidate != startupView || !startupPlacementConfirmed || startupSuspended || startupDrawn || scheduled) return;
+                scheduled = true;
                 // Leave one frame for composition before replacing the visible activity.
                 candidate.postOnAnimation(() -> {
-                    if (candidate != startupView) return;
+                    scheduled = false;
+                    if (candidate != startupView || !startupPlacementConfirmed || startupSuspended) return;
+                    startupDrawn = true;
                     publish();
                     runFirstLaunch();
                 });
@@ -630,6 +799,7 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     private void suspendStartup(boolean suspended) {
+        if (suspended) startupStableSince = 0;
         if (startupView == null || startupSuspended == suspended) return;
         startupSuspended = suspended;
         startupView.setVisibility(suspended ? View.INVISIBLE : View.VISIBLE);
@@ -647,23 +817,46 @@ public final class SplitScreenService extends AccessibilityService {
 
     private void updateStartup() {
         if (!startupSession) return;
-        if (startupView != null) startupView.setStage(message);
+        if (startupView != null && phase!=Phase.RUNNING) startupView.setStage(message);
         if (phase == Phase.RUNNING) {
-            if (startupReadyDeadline == 0) startupReadyDeadline = SystemClock.uptimeMillis() + 10000;
+            long now = SystemClock.uptimeMillis();
+            if (startupReadyDeadline == 0) startupReadyDeadline = now + 15000;
             boolean frameSettled = !frameEnabled || frameVisible() || framePlacementFailed || latest.decorationObstructed;
-            if (confirmedPair(latest) && panelReady && frameSettled && !startupReleaseQueued) {
-                startupReleaseQueued = true;
-                final long generation = startupGeneration;
-                handler.postDelayed(() -> {
-                    if (generation != startupGeneration || !startupSession) return;
-                    if (phase == Phase.RUNNING && active && panelReady) {
-                        removeStartup();
-                        updateBars(latest);
-                        publish();
-                    } else startupReleaseQueued = false;
-                }, 80);
-            } else if (SystemClock.uptimeMillis() > startupReadyDeadline) {
-                fail("Les fenêtres sont ouvertes, mais le panneau RoadDeck n’a pas terminé son affichage. Réessayez depuis Réglages > Waze.");
+            boolean barsSettled = !coverSystemBars || latest.barExclusions.isEmpty() || systemBarMask==null
+                    || systemBarMask.visible() || now>=startupReadyDeadline-10500;
+            boolean awaitAudio=MusicController.startupPending();
+            if(!awaitAudio && MusicController.startupPlaying() && !musicFrameRendered){
+                if(musicConfirmedAt==0)musicConfirmedAt=now;
+                awaitAudio=now-musicConfirmedAt<1900;
+            }
+            if(startupView!=null)startupView.setStage(!panelReady||!frameSettled||!barsSettled
+                    ?"Mise en place du tableau de bord…":awaitAudio?"Reprise de la musique…":"Finalisation…");
+            if (confirmedPair(latest) && panelReady && frameSettled
+                    && (latest.panelFocused || latest.wazeFocused)) {
+                // Re-read the actual Android windows before releasing the curtain.
+                // A resize, task replacement or lost render restarts the interval.
+                int signature = (latest.signature() * 31 + latest.wazeWindowId) * 31 + latest.panelWindowId;
+                if (startupStableSince == 0 || startupStableSignature != signature) {
+                    startupStableSince = now;
+                    startupStableSignature = signature;
+                }
+                long elapsed = now - startupStableSince;
+                if(elapsed>=STARTUP_STABLE_MS && (!barsSettled||awaitAudio) && now<startupReadyDeadline-300) {
+                    enqueue(180);
+                    return;
+                }
+                if (elapsed >= STARTUP_STABLE_MS) {
+                    lastStartupStableMs = elapsed;
+                    removeStartup();
+                    updateBars(latest);
+                    return;
+                }
+                enqueue(STARTUP_STABLE_MS - elapsed);
+            } else {
+                startupStableSince = 0;
+            }
+            if (now > startupReadyDeadline) {
+                fail("Les fenêtres ne se sont pas stabilisées. Relancez Waze depuis RoadDeck.");
             }
         }
     }
@@ -688,7 +881,8 @@ public final class SplitScreenService extends AccessibilityService {
         startupSession = false;
         startupReadyDeadline = 0;
         startupFocusPausedAt = 0;
-        startupReleaseQueued = false;
+        startupStableSince = 0;
+        startupSuspended = false;
         detachStartupView();
     }
 
@@ -855,6 +1049,7 @@ public final class SplitScreenService extends AccessibilityService {
                 active = good;
                 if (good) {
                     lastGoodPairAt = now;
+                    panelReturnUntil = 0;
                     message = "Waze à gauche, RoadDeck à droite.";
                     updateSeam(latest);
                 } else {
@@ -1560,6 +1755,10 @@ public final class SplitScreenService extends AccessibilityService {
                     .put("startupPending", startupSession)
                     .put("startupPlacementConfirmed", startupPlacementConfirmed)
                     .put("startupSuspended", startupSuspended)
+                    .put("lastStartupStableMs", lastStartupStableMs)
+                    .put("musicStartupPending", MusicController.startupPending())
+                    .put("musicPlaybackConfirmed", MusicController.startupPlaying())
+                    .put("musicFrameRendered", musicFrameRendered)
                     .put("startupError", startupError)
                     .put("panelReady", panelReady)
                     .put("barMaskEnabled", coverSystemBars)

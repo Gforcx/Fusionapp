@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>RoadDeck 0.5.4 — écran partagé</title><link rel="stylesheet" href="overlay.css"></head><body class="unified-frame">
+<!doctype html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>RoadDeck 0.5.5 — écran partagé</title><link rel="stylesheet" href="overlay.css"><link rel="stylesheet" href="weatherScene.css"></head><body class="unified-frame">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8Z"/></symbol>
 <symbol id="pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></symbol>
@@ -7,20 +7,73 @@
 <symbol id="gate" viewBox="0 0 32 26"><path d="M2 24V2h3v22m22 0V2h3v22M5 7h22M5 22h22M10 7v15m6-15v15m6-15v15" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
 <symbol id="weather" viewBox="0 0 32 26"><path d="M8 20a5 5 0 1 1 1-10 8 8 0 0 1 15 1 5 5 0 1 1 1 10H8Z" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
 <symbol id="gear" viewBox="0 0 24 24"><path d="m9 3-1 3-3 1 1 4-2 2 2 3 3-1 3 3 3-2 3 1 2-4-2-2 1-4-4-1-1-3Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="11" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="tune" viewBox="0 0 24 24"><path d="M4 7h6m4 0h6M4 17h3m4 0h9M10 5v4m-3 6v4" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"/></symbol>
 </defs></svg>
 <main id="dashboard">
-<header><div class="brand"><b>ROADDECK</b><span id="date"></span></div><time id="clock">--:--</time><button id="settings" data-act="settings" aria-label="Réglages"><svg><use href="#gear"/></svg></button></header>
-<section class="media" aria-label="Panneau unique musique et radio">
-<div class="tabs" role="tablist"><button id="musicTab" data-act="music" role="tab" aria-selected="true">♫ Musique</button><button id="radioTab" data-act="radio" role="tab" aria-selected="false">◉ Radio</button></div>
-<button class="track" id="source" data-act="source" aria-label="Choisir la source audio"><div class="art"><img id="cover" src="cover.webp" alt="Pochette"><span id="radioArt" hidden>◉</span></div><div class="track-info"><strong id="trackTitle">Votre musique</strong><span id="trackArtist">Lancez votre lecteur</span></div></button>
-<div class="controls"><button data-act="previous" aria-label="Précédent"><svg><use href="#prev"/></svg></button><button id="playButton" data-act="play" aria-label="Lecture"><svg><use href="#play"/></svg></button><button data-act="next" aria-label="Suivant"><svg><use href="#next"/></svg></button></div>
-<div class="progress"><span id="progress"></span></div><div class="media-bottom"><small id="mediaStatus">—</small><button id="sources" data-act="source">Source ›</button></div>
+<div id="panel" data-expanded="music">
+<section id="weatherCard" class="weather panel-card" aria-label="Météo et horloge">
+    <div id="weatherScene" aria-hidden="true"></div>
+    <button id="weatherSummary" data-act="expandWeather" aria-expanded="false" aria-controls="weatherDetails">
+        <span class="by-time"><time id="clock">--:--</time><span id="date"></span></span>
+        <span class="by-temp"><b id="temperature">-- °C</b><span id="weatherText">Choisir une ville</span></span>
+    </button>
+    <div id="weatherDetails">
+        <div class="forecast"><strong id="conditions"></strong><span id="range"></span><small id="weatherStamp">Open-Meteo</small></div>
+        <button id="weatherSettings" data-act="weather" aria-label="Réglages météo"><svg aria-hidden="true"><use href="#tune"/></svg> Ville</button>
+    </div>
 </section>
-<div class="lower"><section class="gate"><div class="mini-heading"><svg><use href="#gate"/></svg><b>Portail</b></div><button id="gateButton" data-act="gate">Ouvrir</button></section><button class="weather" data-act="weather"><div class="mini-heading"><svg><use href="#weather"/></svg><b id="temperature">-- °C</b></div><span id="weatherText">Choisir une ville</span><small id="weatherStamp">Open-Meteo</small></button></div>
+<section id="mediaCard" class="media panel-card" aria-label="Panneau unique musique et radio">
+<div class="album-field" aria-hidden="true"><img id="albumBackdrop" src="cover.webp" alt=""><div class="album-light"></div></div>
+<button id="musicSummary" aria-expanded="true" aria-controls="musicDetails" data-act="expandMusic">
+    <span class="summary-art"><img id="summaryCover" src="cover.webp" alt=""><span id="summaryRadio" hidden>◉</span></span>
+    <span class="summary-label"><strong id="summaryTitle"></strong><span id="summaryArtist"></span></span>
+    <svg class="chevron" aria-hidden="true"><use href="#arrow"/></svg>
+</button>
+<div id="musicDetails">
+<div class="tabs" role="tablist"><button id="musicTab" data-act="music" role="tab" aria-selected="true">♫ Musique</button><button id="radioTab" data-act="radio" role="tab" aria-selected="false">◉ Radio</button></div>
+<button class="track" id="source" data-act="source" aria-label="Ouvrir le lecteur musical"><div class="art"><img id="cover" src="cover.webp" alt="Pochette"><span id="radioArt" hidden>◉</span></div><div class="track-info"><strong id="trackTitle">Votre musique</strong><span id="trackArtist">Lancez votre lecteur</span><small id="resumeStatus" role="status" hidden></small></div></button>
+<div class="controls"><button data-act="previous" aria-label="Précédent"><svg><use href="#prev"/></svg></button><button id="playButton" data-act="play" aria-label="Lecture"><svg><use href="#play"/></svg></button><button data-act="next" aria-label="Suivant"><svg><use href="#next"/></svg></button></div>
+<button type="button" class="progress" id="timeline" aria-label="Position de lecture" disabled><span id="progress"></span></button><div class="media-bottom"><small id="mediaStatus">—</small><button id="favoriteButton" data-act="favorite" aria-label="Ajouter la radio aux favoris" hidden>♡</button><button id="sources" data-act="source">Ouvrir à droite ›</button></div>
+</div>
+</section>
+<section id="gateCard" class="panel-card" aria-label="Portail et applications">
+    <div class="gate-row">
+        <button id="gateSummary" data-act="expandGate" aria-controls="gateDetails" aria-expanded="false">
+            <svg class="gate-glyph" aria-hidden="true"><use href="#gate"/></svg>
+            <b>Portail</b>
+            <svg class="chevron" aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+        <button id="appsButton" data-act="drawer" aria-label="Applications" aria-controls="appDrawer" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.7"/><rect x="14" y="3" width="7" height="7" rx="1.7"/><rect x="3" y="14" width="7" height="7" rx="1.7"/><rect x="14" y="14" width="7" height="7" rx="1.7"/></svg></button>
+    </div>
+    <div id="gateDetails">
+        <svg class="gate-art" aria-hidden="true" viewBox="0 0 310 120">
+            <defs><linearGradient id="rail"><stop stop-color="#b59de9"/><stop offset="1" stop-color="#7fbefa"/></linearGradient></defs>
+            <g stroke="url(#rail)" stroke-width="3" fill="none" stroke-linejoin="round">
+                <path d="M28 105V25H40V105M270 105V25H282V105M40 43Q99 18 153 18V103H40ZM270 43Q211 18 157 18V103H270Z"/>
+                <path d="M58 37V103M77 31V103M96 26V103M115 22V103M134 20V103M176 20V103M195 22V103M214 26V103M233 31V103M252 37V103M40 85H270" opacity=".62"/>
+                <path d="M8 106H302" opacity=".55"/>
+            </g>
+        </svg>
+        <button id="gateButton" data-act="gate">Ouvrir le portail</button>
+        <button id="gateSettings" data-act="gateSettings">Réglages du portail</button>
+    </div>
+    <section id="appDrawer" aria-label="Applications" hidden>
+        <div class="drawer-header">
+            <input id="appSearch" type="search" autocomplete="off" spellcheck="false" aria-label="Rechercher une application" placeholder="Applications">
+            <button id="editApps" aria-pressed="false" aria-controls="appGrid">Masquer</button>
+            <button id="closeDrawer" aria-label="Fermer les applications">✕</button>
+        </div>
+        <p id="editHint" hidden>Touchez une icône pour la masquer ou la réafficher.</p>
+        <div id="appGrid"></div>
+        <p id="drawerStatus" role="status" aria-live="polite"></p>
+    </section>
+</section>
+</div>
 <div class="media-bottom" id="panelFrameNotice" hidden><small id="panelFrameStatus" role="status" aria-live="polite"></small></div>
-<footer><button id="hideButton" data-act="collapse">‹ Waze en grand</button><button id="systemBarsButton" data-act="systemBars" aria-label="Afficher les commandes Android pendant 8 secondes">Android</button><button id="closeButton" data-act="stop" aria-label="Fermer les commandes et afficher Waze en grand">✕</button></footer>
+<footer><button id="panelAssistant" data-act="assistant" hidden>Activer l’assistant</button><button id="hideButton" data-act="collapse">‹ Waze en grand</button><button id="systemBarsButton" data-act="systemBars" aria-label="Afficher les commandes Android pendant 8 secondes">Android</button><button id="settings" data-act="settings" aria-label="Réglages"><svg><use href="#gear"/></svg></button><button id="closeButton" data-act="stop" aria-label="Fermer les commandes et afficher Waze en grand">✕</button></footer>
 </main>
 <div id="message" role="status" hidden></div>
 <section id="confirm" class="modal" role="dialog" aria-modal="true" aria-label="Confirmer la commande du portail" hidden><div><svg class="large"><use href="#gate"/></svg><h2>Ouvrir le portail ?</h2><p>Vérifiez que la zone de mouvement est libre.</p><button id="confirmGate" class="primary">Envoyer la commande</button><button id="cancelGate">Annuler</button></div></section>
 <section id="stations" class="modal" role="dialog" aria-modal="true" aria-label="Radios favorites" hidden><div><h2>Mes radios</h2><div id="stationList"></div><button id="searchRadio">Chercher une autre radio</button><button id="closeStations">Retour</button></div></section>
-<script src="overlay.js"></script></body></html>
+<script src="weatherScene.js"></script><script src="overlay.js"></script></body></html>

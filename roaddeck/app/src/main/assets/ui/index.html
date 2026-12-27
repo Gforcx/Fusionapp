@@ -1,69 +1,26 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>RoadDeck</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
-<symbol id="play" viewBox="0 0 64 64"><path d="M22 12L51 32L22 52Z" fill="currentColor"/></symbol>
-<symbol id="pause" viewBox="0 0 64 64"><rect x="18" y="13" width="11" height="38" rx="3" fill="currentColor"/><rect x="36" y="13" width="11" height="38" rx="3" fill="currentColor"/></symbol>
-<symbol id="heart" viewBox="0 0 64 64"><path d="M32 54L10 32C-3 13 16 2 32 17C48 2 67 13 54 32Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></symbol>
-<symbol id="sun" viewBox="0 0 100 100"><g fill="none" stroke="#ffd65b" stroke-width="5" stroke-linecap="round"><circle cx="50" cy="50" r="22" fill="#ffd65b"/><path d="M50 6v10M50 84v10M6 50h10M84 50h10M19 19l8 8M73 73l8 8M19 81l8-8M73 27l8-8"/></g></symbol>
-<symbol id="cloud" viewBox="0 0 100 100"><path d="M20 74C-1 71 1 45 20 42C19 10 64 7 72 37C105 32 112 76 79 78H21Z" fill="#d8e9ff"/></symbol>
-<symbol id="rain" viewBox="0 0 100 100"><path d="M20 59C1 58 1 35 20 33C21 5 60 3 69 30C98 27 106 61 78 63Z" fill="#b9cde5"/><path d="M25 74l-5 13M48 74l-5 13M71 74l-5 13" stroke="#64caff" stroke-width="6" stroke-linecap="round"/></symbol>
-<symbol id="radioIcon" viewBox="0 0 64 64"><path d="M11 20L52 7" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><rect x="5" y="22" width="54" height="34" rx="7" fill="currentColor"/><circle cx="43" cy="40" r="10" fill="#202236"/><path d="M13 32h13M13 39h13M13 46h7" stroke="#202236" stroke-width="4" stroke-linecap="round"/></symbol>
-</defs></svg>
+<div id="cockpit" hidden>
+    <section id="navigationPane" aria-label="Navigation Waze">
+        <div class="navigation-card">
+            <img class="navigation-icon" src="waze.webp" alt="">
+            <h1>Waze</h1>
+            <p id="wazeHint" role="status" aria-live="polite">Préparation de la navigation…</p>
+            <button id="setupAssistant" class="nav-start" data-act="wazeSetup" hidden>Activer l’assistant</button>
+            <button id="launchWaze" class="nav-start" data-act="waze">Afficher Waze à gauche</button>
+            <div id="wazeTools" hidden><button data-act="wazeClose">Waze en grand</button></div>
+        </div>
+        <div class="nav-footer">
+            <button data-act="apps" aria-label="Toutes les applications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>Applications</button>
+            <button data-act="navigationSettings">Réglages Waze</button>
+        </div>
+    </section>
+    <iframe id="cockpitPanel" title="Commandes RoadDeck" referrerpolicy="no-referrer"></iframe>
+</div>
 <main id="stage" class="stage">
-<div class="skin" aria-hidden="true"></div>
-<div class="clock"><time id="clock">--:--</time><div id="date"></div></div>
-<button class="hotspot top-bluetooth" data-act="bluetoothSettings" aria-label="Réglages Bluetooth"></button>
-<button class="hotspot top-wifi" data-act="wifiSettings" aria-label="Réglages Wi-Fi"></button>
-<button class="hotspot top-signal" data-act="androidSettings" aria-label="Réglages réseau"></button>
-<span id="networkDot" class="network-dot" title="Connexion Internet"></span>
-<button class="hotspot top-settings" data-act="settings" aria-label="Réglages"></button>
-<section id="mapSlot" class="map-slot" aria-label="Afficher Waze à gauche et RoadDeck à droite">
-    <div class="map-lines" aria-hidden="true"></div>
-    <img class="map-logo" src="waze.webp" alt="Waze">
-    <h1>Waze + RoadDeck</h1>
-    <p>Waze réduit à gauche.<br>Vos commandes à droite.</p>
-    <button id="launchWaze" class="primary" data-act="waze">Afficher Waze à gauche</button>
-    <small id="wazeHint">Écran partagé Android · carte entière</small>
-</section>
-<div id="wazeTools" class="waze-tools" hidden><button data-act="wazeBack" aria-label="Retour dans Waze">↩</button><button data-act="wazeClose" aria-label="Fermer le panneau RoadDeck">✕</button></div>
-<div id="wazeStatus" class="waze-status" aria-live="polite"></div>
-<button id="gateButton" class="gate-button" data-act="gate">Ouvrir</button>
-<div id="gateStatus" class="gate-status" aria-live="polite"></div>
-<button class="weather-widget" data-act="weatherSettings" aria-label="Réglages météo">
-    <svg id="weatherIcon" class="weather-icon"><use href="#cloud"/></svg>
-    <span class="weather-label">Météo</span><span id="weatherTemp" class="weather-temp">-- °C</span>
-    <span id="weatherDescription" class="weather-description">Choisir une ville</span>
-    <span id="weatherRange" class="weather-range">↑ -- °C&nbsp;&nbsp; ↓ -- °C</span>
-    <span id="weatherCity" class="weather-city">Open-Meteo</span>
-</button>
-<section class="media" aria-label="Panneau unique musique et radio">
-    <div class="tabs" role="tablist" aria-label="Source audio">
-        <button id="musicTab" class="selected" role="tab" aria-selected="true" data-act="musicTab">♫ Musique</button>
-        <button id="radioTab" role="tab" aria-selected="false" data-act="radioTab"><svg><use href="#radioIcon"/></svg>Radio</button>
-    </div>
-    <button id="coverButton" class="cover-button" data-act="openSource" aria-label="Ouvrir la source audio"><img id="cover" src="cover.webp" alt="Illustration musicale"><span id="radioCover" hidden><svg><use href="#radioIcon"/></svg><small>RADIO INTERNET</small></span></button>
-    <button id="trackButton" class="track" data-act="openSource"><strong id="trackTitle">Choisir une application</strong><span id="trackArtist">Spotify, Deezer et vos lecteurs Android</span></button>
-    <button id="favoriteButton" class="favorite-button" data-act="favorite" aria-label="Favoris"><svg><use href="#heart"/></svg></button>
-    <button id="timeline" class="timeline" aria-label="Position de lecture"><span id="progress"></span></button>
-    <span id="mediaTime" class="media-time">--:-- / --:--</span>
-    <button class="hotspot source-button" data-act="sources" aria-label="Choisir la source"></button>
-    <button class="hotspot previous-button" data-act="previous" aria-label="Précédent"></button>
-    <button id="playButton" class="play-button" data-act="play" aria-label="Lecture"><svg><use href="#play"/></svg></button>
-    <button class="hotspot next-button" data-act="next" aria-label="Suivant"></button>
-    <button class="hotspot open-button" data-act="openSource" aria-label="Ouvrir la source"></button>
-</section>
-<nav aria-label="Applications principales">
-    <button class="hotspot dock-apps" data-act="apps" aria-label="Toutes les applications"></button>
-    <button class="hotspot dock-waze" data-act="waze" aria-label="Ouvrir Waze"></button>
-    <button class="hotspot dock-music" data-act="mediaPanel" aria-label="Musique et radio"></button>
-    <button class="hotspot dock-gate" data-act="gateSettings" aria-label="Réglages du portail"></button>
-    <button class="hotspot dock-weather" data-act="weatherSettings" aria-label="Réglages météo"></button>
-    <button class="hotspot dock-settings" data-act="settings" aria-label="Réglages"></button>
-</nav>
-<div id="previewBadge" class="preview-badge" hidden>APERÇU WEB · commandes Android indisponibles</div>
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="overlay" class="overlay" hidden>
     <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
@@ -76,19 +33,19 @@
             </nav>
             <form id="settingsForm" class="settings-content">
                 <section data-page="general">
-                    <h3>Votre tableau de bord</h3><p>Paramétrez l’application à l’arrêt. Le décor reprend la maquette. Les données affichées proviennent des services connectés.</p>
+                    <h3>Votre tableau de bord</h3><p>Paramétrez l’application à l’arrêt. Le panneau de conduite est disponible dès l’ouverture.</p>
                     <label class="check"><input type="checkbox" name="keepScreen">Garder l’écran allumé</label>
                     <div class="actions"><button type="button" data-act="defaultLauncher">Choisir RoadDeck comme accueil</button><button type="button" data-act="notificationPermission">Autoriser la notification radio</button></div>
                     <p class="note">Choisissez RoadDeck comme accueil pour que l’autoradio puisse le lancer au démarrage. L’ouverture automatique de Waze se règle dans l’onglet Waze.</p>
-                    <p class="note">RoadDeck ne démarre pas la radio tout seul au démarrage. Aucun accès GPS n’est demandé : la ville météo est choisie manuellement.</p>
-                    <button type="button" data-act="androidSettings">Réglages Android</button>
+                    <p class="note">Vous pouvez régler la reprise du dernier lecteur dans Musique. Choisissez votre ville dans Météo.</p>
+                    <div class="actions"><button type="button" data-act="apps">Applications</button><button type="button" data-act="wifiSettings">Wi-Fi</button><button type="button" data-act="bluetoothSettings">Bluetooth</button><button type="button" data-act="androidSettings">Réglages Android</button></div>
                 </section>
                 <section data-page="waze" hidden>
                     <h3>Waze réduit à gauche · commandes à droite</h3>
                     <p>Android attribue une partie de l’écran à Waze et l’autre à RoadDeck. Waze adapte sa carte à la fenêtre gérée par Android.</p>
                     <input type="hidden" name="wazeMode" value="split">
                     <label class="check"><input type="checkbox" name="splitAutoStart">Ouvrir Waze au démarrage</label>
-                    <p class="note">À l’ouverture de RoadDeck, un écran animé accompagne la mise en place de Waze à gauche et des commandes à droite. Le bouton Annuler reste disponible.</p>
+                    <p class="note">Le panneau de conduite s’affiche dès l’ouverture. RoadDeck attend la connexion de l’assistant puis lance le partage automatiquement. Vous pouvez annuler la mise en place.</p>
                     <label class="check"><input type="checkbox" name="splitCoverBars">Masquer visuellement les barres Android</label>
                     <p class="note">L’habillage recouvre les barres Android sans agrandir les fenêtres. Touchez une bande masquée ou le bouton Android pour réafficher les commandes pendant 8 secondes.</p>
                     <p id="barMaskStatus" class="note" aria-live="polite">Barres Android : état non déterminé.</p>
@@ -105,12 +62,15 @@
                     <p id="frameStatus" class="note" aria-live="polite">Habillage : état non déterminé.</p>
                     <div class="actions"><button type="button" data-act="wazeSetup">Activer l’assistant d’écran partagé</button><button type="button" data-act="testWaze">Afficher Waze à gauche</button><button type="button" data-act="wazeClose">Waze en grand</button></div>
                     <p id="wazeSetupStatus" class="note" aria-live="polite">Activez l’assistant RoadDeck dans les réglages d’accessibilité, puis revenez ici.</p>
-                    <p class="note">L’assistant utilise l’action d’écran partagé d’Android pour placer les deux applications. Son activation se fait dans les réglages d’accessibilité. Aucun Shizuku ni accès root n’est demandé.</p>
+                    <p class="note">Android conserve normalement votre autorisation. Au démarrage, RoadDeck attend la reconnexion de l’assistant. Si l’autoradio désactive cet accès, seul un appui de votre part dans les réglages Android peut le rétablir.</p>
                     <p class="note warning">L’autoradio doit proposer l’écran partagé. Android contrôle la séparation et la largeur des deux parties ; elles ne peuvent pas être imposées par un réglage RoadDeck. Si le système refuse ce mode, un message explique le blocage.</p>
                     <p class="note">Le bouton « Waze en grand » ferme les commandes et redonne l’écran à la navigation. Configurez et vérifiez la disposition à l’arrêt.</p>
                 </section>
                 <section data-page="music" hidden>
-                    <h3>Applications musicales Android</h3><p class="note warning">Message « L’accès a été refusé à cette appli » : Infos de l’appli → menu ⋮ → Autoriser les paramètres restreints, puis activez RoadDeck dans Accès aux notifications. Cette autorisation peut exposer des notifications sensibles. Elle ne sert pas à intégrer Waze.</p><p>Les comptes, recherches et téléchargements restent dans Spotify, Deezer ou votre lecteur. RoadDeck reprend leur session multimédia : titre, pochette et commandes disponibles.</p>
+                    <h3>Applications musicales Android</h3>
+                    <label class="check"><input type="checkbox" name="musicAutoResume">Reprendre la musique au démarrage</label>
+                    <p class="note">RoadDeck mémorise le dernier lecteur utilisé. La reprise du morceau et de sa position dépend de ce lecteur. Autorisez les commandes musicales puis lancez une première lecture dans votre application.</p>
+                    <p class="note warning">Message « L’accès a été refusé à cette appli » : Infos de l’appli → menu ⋮ → Autoriser les paramètres restreints, puis activez RoadDeck dans Accès aux notifications. Cette autorisation peut exposer des notifications sensibles. Elle ne sert pas à intégrer Waze.</p><p>Les comptes, recherches et téléchargements restent dans Spotify, Deezer ou votre lecteur. RoadDeck reprend leur session multimédia : titre, pochette et commandes disponibles.</p>
                     <div class="choice"><span>Application choisie</span><strong id="selectedMusic">Spotify</strong><button type="button" data-act="chooseMusic">Changer</button></div>
                     <div class="actions"><button type="button" data-act="permissions">Autoriser les commandes musicales</button><button type="button" data-act="appInfo">Débloquer les paramètres restreints</button><button type="button" data-act="openMusic">Ouvrir l’application musicale</button></div>
                     <p class="note">Activez RoadDeck dans « Accès aux notifications ». Le code ne lit pas le contenu des messages et ne transmet pas les notifications. Démarrez une première lecture dans l’application choisie.</p>
@@ -142,7 +102,7 @@
                     <p class="note">Données Open-Meteo, attribution CC BY 4.0. Pas de clé API pour l’usage non commercial prévu par ce projet.</p>
                 </section>
                 <section data-page="about" hidden>
-                    <h3>RoadDeck 0.5.4 — écran partagé</h3><p>Waze à gauche ; commandes RoadDeck à droite ; sessions musicales Android ; radio native ; API Tuya et Open-Meteo.</p>
+                    <h3>RoadDeck 0.5.5 — écran partagé</h3><p>Navigation à gauche, commandes à droite. Musique, radio Internet, portail Tuya et météo Open-Meteo.</p>
                     <p class="note warning">L’affichage dépend de la prise en charge de l’écran partagé par l’autoradio. Les tests d’interface utilisent une passerelle Android simulée ; ils ne constituent pas un essai de navigation sur votre appareil.</p>
                     <div class="actions"><button type="button" data-act="diagnostics">Actualiser le diagnostic</button><button type="button" data-act="copyDiagnostics">Copier le diagnostic</button></div><pre id="diagnostics">Diagnostic disponible dans l’application Android.</pre>
                     <p class="note">Aucune publicité, aucun suivi publicitaire, aucun serveur RoadDeck. Les services sélectionnés reçoivent les requêtes nécessaires à leur fonctionnement. Waze, Spotify, Deezer et Tuya restent des applications tierces indépendantes.</p>

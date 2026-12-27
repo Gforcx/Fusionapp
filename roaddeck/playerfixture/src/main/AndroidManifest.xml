@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Lecteur de test" android:appCategory="audio"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false" android:testOnly="true" android:supportsRtl="false">
+        <meta-data android:name="roaddeck.player_fixture" android:value="true"/>
+        <activity android:name=".PlayerActivity" android:exported="true"
+            android:screenOrientation="landscape" android:resizeableActivity="true"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <provider android:name=".FixtureCover" android:authorities="fr.roaddeck.playerfixture.art"
+            android:exported="true"/>
+        <receiver android:name=".SilentPlayer" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter>
+        </receiver>
+    </application>
+</manifest>

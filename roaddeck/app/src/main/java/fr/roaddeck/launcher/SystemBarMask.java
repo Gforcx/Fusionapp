@@ -4,6 +4,9 @@ import android.content.Context;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -14,6 +17,9 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -38,6 +44,14 @@ final class SystemBarMask {
     private List<SplitGeometry.Box> failedBounds;
     private boolean allowed, placementConfirmed, changing, destroyed;
     private String error = "";
+    private int screenWidth;
+    private NetworkSignalView signalView;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ThreadPoolExecutor signalReader = new ThreadPoolExecutor(0, 1, 10, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(), task -> new Thread(task, "RoadDeckSignal"));
+    private NetworkSignal lastSignal;
+    private long nextSample;
+    private boolean reading;
 
     SystemBarMask(Context context, WindowManager windowManager,
             Runnable onReveal, Runnable onChanged) {
@@ -77,7 +91,8 @@ final class SystemBarMask {
         error = "";
         try {
             for (SplitGeometry.Box box : requested) {
-                View view = new View(context);
+                boolean top = box.left == 0 && box.top == 0 && box.right == screenWidth;
+                View view = top ? (signalView = new NetworkSignalView(context)) : new View(context);
                 view.setBackgroundColor(COLOR);
                 view.setAlpha(0f);
                 view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -140,6 +155,7 @@ final class SystemBarMask {
         allowed = false;
         destroyed = true;
         removeParts();
+        signalReader.shutdownNow();
         requested = Collections.emptyList();
         failedBounds = null;
         ownWindowIds.clear();
@@ -175,6 +191,14 @@ final class SystemBarMask {
             out.put("barMaskBounds", actual);
             out.put("barMaskRequestedBounds", desired);
             out.put("barMaskError", error);
+            boolean signalVisible = visible() && signalView != null;
+            out.put("barSignalVisible", signalVisible);
+            if (signalVisible) {
+                NetworkSignal signal = signalView.sample();
+                out.put("barSignalType", signal.type);
+                out.put("barSignalLevel", signal.level < 0 ? JSONObject.NULL : signal.level);
+                out.put("barSignalValidated", signal.validated);
+            }
         } catch (JSONException impossible) { /* All values are finite primitives. */ }
         return out;
     }
@@ -183,6 +207,7 @@ final class SystemBarMask {
         Point screen = new Point();
         try { windowManager.getDefaultDisplay().getRealSize(screen); }
         catch (RuntimeException unavailable) { return null; }
+        screenWidth = screen.x;
         List<SplitGeometry.Box> result = new ArrayList<>();
         for (SplitGeometry.Box box : measuredBars) {
             if (!SplitGeometry.inside(box, screen.x, screen.y)) return null;
@@ -239,6 +264,32 @@ final class SystemBarMask {
             }
             changed();
         }
+        if (placementConfirmed && signalView != null) refreshSignal();
+    }
+
+    /** Reuse the existing geometry checks as a clock. No receiver, wakeup, or
+     * recurring task after a reveal, a change of foreground, or disconnection. */
+    private void refreshSignal() {
+        long now = SystemClock.elapsedRealtime();
+        if (lastSignal != null && now < nextSample) signalView.show(lastSignal);
+        if (reading || now < nextSample || destroyed) return;
+        reading = true;
+        nextSample = now + 3000;
+        Context app = context.getApplicationContext();
+        signalReader.execute(() -> {
+            NetworkSignal sample = NetworkSignal.read(app);
+            main.post(() -> {
+                reading = false;
+                if (destroyed) return;
+                if (signalView == null || !visible()) {
+                    nextSample = 0;
+                    return;
+                }
+                lastSignal = sample;
+                signalView.show(sample);
+                changed();
+            });
+        });
     }
 
     private void captureWindowId(Part part) {
@@ -258,6 +309,7 @@ final class SystemBarMask {
         boolean wasChanging = changing;
         changing = true;
         placementConfirmed = false;
+        signalView = null;
         try {
             for (Part part : parts) {
                 captureWindowId(part);

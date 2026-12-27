@@ -39,7 +39,7 @@ public final class RadioService extends Service {
             @Override public void onPause(){pause();}
             @Override public void onStop(){stopSelf();}
         });
-        session.setSessionActivity(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
+        session.setSessionActivity(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class).putExtra("skipWazeAuto",true),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         startForeground(NOTIFICATION_ID,notification());
@@ -147,7 +147,7 @@ public final class RadioService extends Service {
         Notification.Builder b=new Notification.Builder(this,CHANNEL)
             .setSmallIcon(R.drawable.ic_music).setContentTitle(station.optString("name","Radio RoadDeck"))
             .setContentText(track.isEmpty()?status:track).setOnlyAlertOnce(true).setShowWhen(false)
-            .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
+            .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class).putExtra("skipWazeAuto",true),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_play,playing?"Pause":"Lecture",command("toggle",1)).build())
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Arrêter",command("stop",2)).build())
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1));

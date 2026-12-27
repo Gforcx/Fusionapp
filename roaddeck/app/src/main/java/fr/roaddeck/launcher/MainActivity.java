@@ -31,32 +31,45 @@ public class MainActivity extends Activity {
     private final AtomicBoolean weatherBusy=new AtomicBoolean(),gateBusy=new AtomicBoolean(),diagnosticBusy=new AtomicBoolean();
     private boolean ready,visible,gateDialog;
     private volatile boolean bridgeClosed;
-    private boolean resumed,autoEntryPending,autoConsumed,autoWaitingForPermission;
-    private long autoConnectDeadline,panelVisualSequence;
+    private boolean resumed,autoEntryPending,autoConsumed;
+    private long panelVisualSequence;
+    private boolean musicEntryPending,settingsOpen,explicitSetup,cockpitReady;
+    private final AppCatalogue apps=new AppCatalogue();
     private String pendingAutoMessage;
     private StartupLoadingView startupCover;
     private final Runnable autoStartCheck=this::tryAutomaticSplit;
     private long nextWeatherAttempt,lastGateAt;
     private String lastState="";
     private static final String ORIGIN="https://appassets.androidplatform.net";
-    private final Runnable tick=new Runnable(){public void run(){if(!visible)return;pushState();refreshWeather(false);emit("wazeState",overlaySnapshot());main.postDelayed(this,1000);}};
+    private final Runnable tick=new Runnable(){public void run(){if(!visible)return;
+        if(web==null&&startupCover==null&&!autoEntryPending&&!overlaySnapshot().optBoolean("startupPending"))ensureCockpit();
+        pushState();refreshWeather(false);emit("wazeState",overlaySnapshot());main.postDelayed(this,1000);}};
 
     protected boolean isPanelSettings(){return false;}
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);config=new Config(this);music=new MusicController(this,config);tuya=new TuyaClient(config);
         root=new android.widget.FrameLayout(this);
-        web=new WebView(this);web.setBackgroundColor(0xff090d19);
-        root.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(root);
+        root.setBackgroundColor(0xff090d19);
+        setContentView(root);fullscreen();applyScreenSettings();
         pendingPage=getIntent().getStringExtra("roaddeckPage");
         if(isPanelSettings()&&pendingPage==null)pendingPage="general";
         autoConsumed=state!=null&&state.getBoolean("roaddeckAutoConsumed",false);
         prepareAutomaticEntry(getIntent(),!autoConsumed);
+        // Present the native start surface before cold WebView initialization.
+        if(startupCover==null)ensureCockpit();
+    }
+    private void ensureCockpit(){
+        if(web!=null||bridgeClosed||isFinishing()||isDestroyed())return;
+        web=new WebView(this);web.setBackgroundColor(0xff090d19);
+        root.addView(web,0,new android.widget.FrameLayout.LayoutParams(-1,-1));
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(false);
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setSupportMultipleWindows(false);
         s.setMediaPlaybackRequiresUserGesture(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient(){
-            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+                return r.isForMainFrame()||!(ORIGIN+"/assets/ui/overlay.html?cockpit=1").equals(r.getUrl().toString());
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
                 Uri u=r.getUrl();
                 if("https".equals(u.getScheme())&&"appassets.androidplatform.net".equals(u.getHost())){
@@ -82,10 +95,12 @@ public class MainActivity extends Activity {
     }
     @Override protected void onStart(){
         super.onStart();visible=true;main.removeCallbacks(tick);main.post(tick);
+        if(!isPanelSettings())SplitScreenService.watchConnection(autoStartCheck);
+        if(startupCover==null&&!autoEntryPending&&!overlaySnapshot().optBoolean("startupPending"))ensureCockpit();
         if(isPanelSettings()){SplitScreenService.onPanelState(true,isInMultiWindowMode());reportPanelDrawReady();}
     }
     @Override protected void onStop(){
-        visible=false;main.removeCallbacks(tick);main.removeCallbacks(autoStartCheck);hideStartupCover();
+        visible=false;apps.cancel();SplitScreenService.unwatchConnection(autoStartCheck);main.removeCallbacks(tick);main.removeCallbacks(autoStartCheck);hideStartupCover();
         if(gateConfirmation!=null){gateConfirmation.dismiss();gateConfirmation=null;}gateDialog=false;
         if(isPanelSettings()){panelVisualSequence++;SplitScreenService.onPanelReady(false);}
         if(isPanelSettings()&&!isFinishing()&&!isChangingConfigurations())SplitScreenService.onPanelState(false,isInMultiWindowMode());
@@ -108,6 +123,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);setIntent(intent);
         pendingPage=intent.getStringExtra("roaddeckPage");
         prepareAutomaticEntry(intent,true);
+        if(startupCover==null)ensureCockpit();
         if(ready)showPendingPage();
         scheduleAutomaticSplit();
     }
@@ -127,56 +143,86 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused){fullscreen();scheduleAutomaticSplit();}}
     @Override public void onBackPressed(){if(startupCover!=null){cancelAutomaticSplit();return;}if(isPanelSettings()&&!ready){finish();return;}if(web!=null)web.evaluateJavascript("window.RoadDeck&&window.RoadDeck.back()",null);}
     @Override protected void onSaveInstanceState(Bundle state){state.putBoolean("roaddeckAutoConsumed",autoConsumed);super.onSaveInstanceState(state);}
-    @Override protected void onDestroy(){bridgeClosed=true;ready=false;hideStartupCover();main.removeCallbacksAndMessages(null);io.shutdownNow();if(web!=null){web.removeJavascriptInterface("Native");web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){bridgeClosed=true;apps.cancel();SplitScreenService.unwatchConnection(autoStartCheck);ready=false;hideStartupCover();main.removeCallbacksAndMessages(null);io.shutdownNow();if(web!=null){web.removeJavascriptInterface("Native");web.destroy();web=null;}super.onDestroy();}
 
     /** Only a new launcher/HOME entry can arm another automatic attempt. */
     private void prepareAutomaticEntry(Intent intent,boolean allow){
-        boolean launcher=Intent.ACTION_MAIN.equals(intent.getAction())
-            &&(intent.hasCategory(Intent.CATEGORY_LAUNCHER)||intent.hasCategory(Intent.CATEGORY_HOME));
-        boolean eligible=allow&&!isPanelSettings()&&launcher&&!intent.getBooleanExtra("skipWazeAuto",false)
-            &&!intent.hasExtra("roaddeckPage")&&config.bool("splitAutoStart",true);
-        autoEntryPending=eligible;autoWaitingForPermission=false;autoConnectDeadline=0;
-        if(eligible){autoConsumed=false;showStartupCover("Préparation de votre tableau de bord…");}
+        Set<String> categories=intent.getCategories();
+        boolean ownEntry=getComponentName().equals(intent.getComponent())&&intent.getData()==null
+            &&(intent.getAction()==null||Intent.ACTION_MAIN.equals(intent.getAction()))
+            &&(categories==null||categories.isEmpty()||(categories.size()==1&&categories.contains(Intent.CATEGORY_DEFAULT)));
+        boolean launcher=ownEntry||(Intent.ACTION_MAIN.equals(intent.getAction())
+            &&(intent.hasCategory(Intent.CATEGORY_LAUNCHER)||intent.hasCategory(Intent.CATEGORY_HOME)));
+        boolean normal=allow&&!isPanelSettings()&&launcher&&!intent.getBooleanExtra("skipWazeAuto",false)
+            &&!intent.hasExtra("roaddeckPage");
+        musicEntryPending=normal;
+        autoEntryPending=normal&&config.bool("splitAutoStart",true);
+        explicitSetup=false;settingsOpen=false;
+        if(normal)autoConsumed=false;
+        if(autoEntryPending)showStartupCover("Préparation de votre espace de conduite…");
         else hideStartupCover();
     }
     private void scheduleAutomaticSplit(){
-        if(!autoEntryPending||!visible||!resumed||isFinishing()||isDestroyed())return;
+        if((!autoEntryPending&&!musicEntryPending)||!visible||!resumed||isFinishing()||isDestroyed())return;
         main.removeCallbacks(autoStartCheck);main.post(autoStartCheck);
     }
     private void tryAutomaticSplit(){
-        if(!autoEntryPending||!visible||!resumed||!hasWindowFocus()||isFinishing()||isDestroyed())return;
-        if(!config.bool("splitAutoStart",true)){consumeAutomaticEntry();return;}
+        if(!visible||!resumed||!hasWindowFocus()||isFinishing()||isDestroyed())return;
+        if(musicEntryPending){musicEntryPending=false;music.resumeOnStartup();}
+        if(!autoEntryPending)return;
+        if(!config.bool("splitAutoStart",true)){consumeAutomaticEntry();ensureCockpit();return;}
+        if(settingsOpen&&!explicitSetup)return;
         JSONObject state=overlaySnapshot();
         if(state.optBoolean("requested")){consumeAutomaticEntry();return;}
         if(!installed("com.waze")){
-            consumeAutomaticEntry();automaticNotice("Installez et ouvrez Waze une première fois, puis relancez RoadDeck.");return;
+            consumeAutomaticEntry();ensureCockpit();automaticNotice("Installez et ouvrez Waze une première fois, puis relancez RoadDeck.");return;
         }
-        if(!state.optBoolean("serviceConnected",SplitScreenService.isConnected())){
-            if(!state.optBoolean("accessibilityGranted")){
-                if(!autoWaitingForPermission)automaticNotice("Activez l’assistant dans Réglages → Waze. Le démarrage automatique reprendra à votre retour.");
-                autoWaitingForPermission=true;autoConnectDeadline=0;hideStartupCover();
-                return; // No polling or overlay over Android permission screens.
-            }
-            autoWaitingForPermission=false;
-            long now=SystemClock.uptimeMillis();
-            if(autoConnectDeadline==0)autoConnectDeadline=now+6000;
-            if(now>=autoConnectDeadline){
-                consumeAutomaticEntry();automaticNotice("Le service RoadDeck ne s’est pas connecté. Ouvrez Réglages → Waze pour vérifier son activation.");return;
-            }
-            showStartupCover("Connexion à l’assistant RoadDeck…");
-            main.postDelayed(autoStartCheck,150);return;
+        if(!SplitScreenService.isConnected()){
+            boolean granted=state.optBoolean("accessibilityGranted");
+            if(granted&&startupCover!=null){
+                // During a cold boot let Android bind. After a short grace period the
+                // real controls stay usable; the pending entry still follows onServiceConnected.
+                showStartupCover("Connexion à l’assistant RoadDeck…");
+                final StartupLoadingView waiting=startupCover;
+                main.postDelayed(()->{
+                    if(autoEntryPending&&startupCover==waiting&&visible&&!SplitScreenService.isConnected()){
+                        presentWaitingPanel();
+                    }
+                },3200);
+            }else{presentWaitingPanel();}
+            return;
         }
-        autoEntryPending=false;autoConsumed=true;autoWaitingForPermission=false;
+        autoEntryPending=false;autoConsumed=true;explicitSetup=false;
         showStartupCover("Ouverture de Waze à gauche…");
         boolean accepted=SplitScreenService.begin(this);
-        if(!accepted){hideStartupCover();automaticNotice(overlaySnapshot().optString("message","L’écran partagé n’a pas pu démarrer."));}
-        else awaitStartupHandoff(SystemClock.uptimeMillis()+2000);
+        if(!accepted){ensureCockpit();hideStartupCover();automaticNotice(overlaySnapshot().optString("message","L’écran partagé n’a pas pu démarrer."));}
+        else awaitStartupHandoff(startupCover);
     }
-    private void awaitStartupHandoff(long until){
-        if(startupCover==null)return;
+    private void presentWaitingPanel(){
+        ensureCockpit();
+        final StartupLoadingView waiting=startupCover;
+        if(waiting==null)return;
+        if(cockpitReady)finishWaitingPanel(waiting);
+        else main.postDelayed(()->finishWaitingPanel(waiting),2200);
+    }
+    private void finishWaitingPanel(StartupLoadingView waiting){
+        if(waiting==null||startupCover!=waiting||web==null||!visible||!autoEntryPending||SplitScreenService.isConnected())return;
+        Runnable release=()->{
+            if(startupCover==waiting&&visible&&autoEntryPending&&!SplitScreenService.isConnected())hideStartupCover();
+        };
+        web.postVisualStateCallback(SystemClock.uptimeMillis(),new WebView.VisualStateCallback(){
+            @Override public void onComplete(long requestId){if(web!=null)web.postOnAnimation(release);}
+        });
+        main.postDelayed(release,800);
+    }
+    private void awaitStartupHandoff(StartupLoadingView expected){
+        if(expected==null||startupCover!=expected||bridgeClosed)return;
         JSONObject state=overlaySnapshot();
-        if(!visible||state.optBoolean("startupVisible")||!state.optBoolean("requested")||SystemClock.uptimeMillis()>=until){hideStartupCover();return;}
-        main.postDelayed(()->awaitStartupHandoff(until),50);
+        if(!visible||state.optBoolean("startupVisible")||!state.optBoolean("startupPending")){
+            if(visible&&!state.optBoolean("startupPending")&&!state.optBoolean("active"))ensureCockpit();
+            hideStartupCover();return;
+        }
+        main.postDelayed(()->awaitStartupHandoff(expected),50);
     }
     private void showStartupCover(String stage){
         if(root==null||isPanelSettings())return;
@@ -188,8 +234,8 @@ public class MainActivity extends Activity {
         StartupLoadingView old=startupCover;startupCover=null;old.destroy();
         if(root!=null)root.removeView(old);
     }
-    private void consumeAutomaticEntry(){autoEntryPending=false;autoConsumed=true;autoWaitingForPermission=false;main.removeCallbacks(autoStartCheck);hideStartupCover();}
-    private void cancelAutomaticSplit(){consumeAutomaticEntry();SplitScreenService.cancelStartup(this);}
+    private void consumeAutomaticEntry(){autoEntryPending=false;autoConsumed=true;main.removeCallbacks(autoStartCheck);hideStartupCover();}
+    private void cancelAutomaticSplit(){consumeAutomaticEntry();ensureCockpit();SplitScreenService.cancelStartup(this);}
     private void automaticNotice(String text){if(ready)toast(text);else pendingAutoMessage=text;}
     private void reportPanelDrawReady(){
         if(!isPanelSettings()||!ready||!visible||web==null)return;
@@ -203,7 +249,7 @@ public class MainActivity extends Activity {
 
     private final class Bridge {
         @JavascriptInterface public void post(String message){
-            if(bridgeClosed||message==null||message.length()>32000)return;
+            if(bridgeClosed||message==null||message.length()>524288)return;
             main.post(()->{
                 // A JS callback can arrive after onDestroy has cleared the Handler.
                 if(bridgeClosed||web==null||isFinishing()||isDestroyed())return;
@@ -225,7 +271,12 @@ public class MainActivity extends Activity {
         final JSONObject data=d;
         switch(type){
             case "ready": ready=true;emit("settings",settingsForUi());emit("favorites",config.favorites());emit("weather",config.weather());emit("diagnostics",diagnostics());pushState();emit("wazeState",overlaySnapshot());main.postDelayed(this::showPendingPage,100);reportPanelDrawReady();if(pendingAutoMessage!=null){toast(pendingAutoMessage);pendingAutoMessage=null;}break;
-            case "saveSettings": config.save(d);SplitScreenService.settingsChanged();applyScreenSettings();nextWeatherAttempt=0;emit("settings",config.publicSettings());emit("saved",obj("message","Réglages enregistrés sur cet appareil"));pushState();break;
+            case "cockpitReady":cockpitReady=true;finishWaitingPanel(startupCover);break;
+            case "settingsVisibility": settingsOpen=d.optBoolean("open");if(!settingsOpen)scheduleAutomaticSplit();break;
+            case "saveSettings": String prior=config.string("musicPackage","com.spotify.music");config.save(d);
+                if(!prior.equals(config.string("musicPackage","com.spotify.music")))music.onPlayerChosen();
+                if(!config.bool("musicAutoResume",true))MusicController.cancelStartupResume();
+                if(!config.bool("splitAutoStart",true))consumeAutomaticEntry();SplitScreenService.settingsChanged();applyScreenSettings();nextWeatherAttempt=0;emit("settings",config.publicSettings());emit("saved",obj("message","Réglages enregistrés sur cet appareil"));pushState();break;
             case "openWaze": openWaze(d);break;
             case "permissions": musicPermissionHelp();break;
             case "appInfo": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));break;
@@ -245,21 +296,27 @@ public class MainActivity extends Activity {
             case "diagnostics": emit("diagnostics",diagnostics());break;
             case "copyDiagnostics": copyDiagnostics();break;
             case "apps": listApps(d.optString("purpose","open"));break;
-            case "openApp": launchPackage(d.optString("package"));break;
-            case "openMusic": if(RadioService.instance!=null)RadioService.instance.pause();launchPackage(config.string("musicPackage","com.spotify.music"));break;
+            case "setHiddenApps":config.saveHiddenApps(d.getJSONArray("items"));break;
+            case "appDrawer": apps.request(this,io,d.optInt("request"),this::emit);break;
+            case "openApp":
+                String pkg=d.optString("package");
+                if("com.waze".equals(pkg))openWaze(d);
+                else {if(music.isMusicPlayer(pkg))MusicController.cancelStartupResume();AppCatalogue.launch(this,pkg,d.optString("component"));}break;
+            case "openMusic": MusicController.cancelStartupResume();if(RadioService.instance!=null)RadioService.instance.pause();
+                AppCatalogue.launch(this,music.targetPackage(),null);break;
             case "media":
                 String action=d.optString("action");
                 if(action.equals("toggle")&&RadioService.instance!=null)RadioService.instance.pause();
                 if(!music.control(action,d.optLong("position"))) {
                     if(!music.authorized())toast("Autoriser l’accès aux notifications dans Réglages > Musique.");
-                    else if(action.equals("toggle"))launchPackage(config.string("musicPackage","com.spotify.music"));
+                    else if(action.equals("toggle"))AppCatalogue.launch(this,music.targetPackage(),null);
                     else toast("Lancer d’abord une lecture dans l’application musicale.");
                 }
                 pushState();break;
             case "radioSearch":
                 io.execute(()->{try{emit("radioResults",obj("request",data.optInt("request"),"stations",directory.search(data.optString("query"),data.optBoolean("franceOnly",true))));}catch(Exception e){emit("radioResults",obj("request",data.optInt("request"),"stations",new JSONArray(),"error",e.getMessage()));}});break;
-            case "radioPlay": startRadio(d);break;
-            case "radioControl":
+            case "radioPlay": MusicController.cancelStartupResume();startRadio(d);break;
+            case "radioControl": MusicController.cancelStartupResume();
                 if("stop".equals(d.optString("action"))){stopService(new Intent(this,RadioService.class));}
                 else if(RadioService.instance!=null){if(RadioService.instance.snapshot().optBoolean("wanted"))RadioService.instance.pause();else{music.control("pause",0);RadioService.instance.resume();}}
                 else startRadio(config.lastStation());
@@ -307,14 +364,14 @@ public class MainActivity extends Activity {
         }
         boolean granted=state.optBoolean("accessibilityGranted");
         String explanation=granted
-            ? "L’autorisation d’accessibilité est déjà enregistrée, mais le service RoadDeck n’est pas connecté à Android. La cause n’est pas déterminée.\n\nDans les réglages d’accessibilité, désactivez puis réactivez RoadDeck et revenez ici pour vérifier la connexion. Si le problème continue, ouvrez Informations et copiez le rapport de diagnostic."
+            ? "L’accès est déjà autorisé. RoadDeck attend la connexion du service Android et reprendra automatiquement. Vérifiez le réglage si cette attente persiste."
             : "Activez l’assistant RoadDeck dans les réglages d’accessibilité. Il demande à Android de redimensionner les deux fenêtres. RoadDeck ne lit pas vos messages ni le contenu des pages. Le mode écran partagé doit être disponible sur cet appareil.";
         new AlertDialog.Builder(this).setTitle(granted?"Service autorisé mais déconnecté":"Waze et RoadDeck côte à côte")
             .setMessage(explanation)
             .setNegativeButton("Annuler",null)
             .setNeutralButton("Informations",(dialog,which)->{pendingPage="about";if(ready)showPendingPage();})
             .setPositiveButton("Ouvrir les réglages",(dialog,which)->{
-                try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+                try{explicitSetup=true;startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
                 catch(ActivityNotFoundException error){toast("Ouvrez les réglages Android → Accessibilité → RoadDeck.");}
             }).show();
     }
