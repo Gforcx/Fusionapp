@@ -11,7 +11,6 @@
             <p id="wazeHint" role="status" aria-live="polite">Préparation de la navigation…</p>
             <button id="setupAssistant" class="nav-start" data-act="wazeSetup" hidden>Activer l’assistant</button>
             <button id="launchWaze" class="nav-start" data-act="waze">Afficher Waze à gauche</button>
-            <div id="wazeTools" hidden><button data-act="wazeClose">Waze en grand</button></div>
         </div>
         <div class="nav-footer">
             <button data-act="apps" aria-label="Toutes les applications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>Applications</button>
@@ -60,18 +59,22 @@
                     </div>
                     <div class="actions"><button type="button" data-act="framePreview">Tester l’habillage (5 s)</button></div>
                     <p id="frameStatus" class="note" aria-live="polite">Habillage : état non déterminé.</p>
-                    <div class="actions"><button type="button" data-act="wazeSetup">Activer l’assistant d’écran partagé</button><button type="button" data-act="testWaze">Afficher Waze à gauche</button><button type="button" data-act="wazeClose">Waze en grand</button></div>
+                    <div class="actions"><button type="button" data-act="wazeSetup">Activer l’assistant d’écran partagé</button><button type="button" data-act="testWaze">Afficher Waze à gauche</button></div>
                     <p id="wazeSetupStatus" class="note" aria-live="polite">Activez l’assistant RoadDeck dans les réglages d’accessibilité, puis revenez ici.</p>
                     <p class="note">Android conserve normalement votre autorisation. Au démarrage, RoadDeck attend la reconnexion de l’assistant. Si l’autoradio désactive cet accès, seul un appui de votre part dans les réglages Android peut le rétablir.</p>
                     <p class="note warning">L’autoradio doit proposer l’écran partagé. Android contrôle la séparation et la largeur des deux parties ; elles ne peuvent pas être imposées par un réglage RoadDeck. Si le système refuse ce mode, un message explique le blocage.</p>
-                    <p class="note">Le bouton « Waze en grand » ferme les commandes et redonne l’écran à la navigation. Configurez et vérifiez la disposition à l’arrêt.</p>
+                    <p class="note">Configurez et vérifiez la disposition à l’arrêt.</p>
                 </section>
                 <section data-page="music" hidden>
                     <h3>Applications musicales Android</h3>
                     <label class="check"><input type="checkbox" name="musicAutoResume">Reprendre la musique au démarrage</label>
-                    <p class="note">RoadDeck mémorise le dernier lecteur utilisé. La reprise du morceau et de sa position dépend de ce lecteur. Autorisez les commandes musicales puis lancez une première lecture dans votre application.</p>
+                    <p class="note">RoadDeck mémorise le dernier lecteur utilisé. La reprise du morceau et de sa position dépend de ce lecteur. Touchez à nouveau l’onglet Musique pour choisir un lecteur installé. Autorisez les commandes musicales pour la reprise automatique.</p>
                     <p class="note warning">Message « L’accès a été refusé à cette appli » : Infos de l’appli → menu ⋮ → Autoriser les paramètres restreints, puis activez RoadDeck dans Accès aux notifications. Cette autorisation peut exposer des notifications sensibles. Elle ne sert pas à intégrer Waze.</p><p>Les comptes, recherches et téléchargements restent dans Spotify, Deezer ou votre lecteur. RoadDeck reprend leur session multimédia : titre, pochette et commandes disponibles.</p>
                     <div class="choice"><span>Application choisie</span><strong id="selectedMusic">Spotify</strong><button type="button" data-act="chooseMusic">Changer</button></div>
+                    <h3>Spectre audio</h3>
+                    <p class="note">Le spectre suit le son diffusé sur l’autoradio. Android demande l’autorisation Microphone pour cette analyse locale. RoadDeck ne capte pas le micro et ne conserve aucun son. Sans accès, une animation indique simplement la lecture.</p>
+                    <div class="actions"><button id="spectrumToggle" type="button" data-act="spectrum">Activer le spectre audio</button></div>
+                    <p id="spectrumInfo" class="note" role="status"></p>
                     <div class="actions"><button type="button" data-act="permissions">Autoriser les commandes musicales</button><button type="button" data-act="appInfo">Débloquer les paramètres restreints</button><button type="button" data-act="openMusic">Ouvrir l’application musicale</button></div>
                     <p class="note">Activez RoadDeck dans « Accès aux notifications ». Le code ne lit pas le contenu des messages et ne transmet pas les notifications. Démarrez une première lecture dans l’application choisie.</p>
                     <p class="note">Si Android bloque cette autorisation pour un APK installé manuellement, consultez les informations de l’application et l’option système « Autoriser les paramètres restreints » lorsqu’elle est proposée.</p>
@@ -102,7 +105,7 @@
                     <p class="note">Données Open-Meteo, attribution CC BY 4.0. Pas de clé API pour l’usage non commercial prévu par ce projet.</p>
                 </section>
                 <section data-page="about" hidden>
-                    <h3>RoadDeck 0.5.5 — écran partagé</h3><p>Navigation à gauche, commandes à droite. Musique, radio Internet, portail Tuya et météo Open-Meteo.</p>
+                    <h3>RoadDeck 0.5.6 — écran partagé</h3><p>Navigation à gauche, commandes à droite. Musique, radio Internet, portail Tuya et météo Open-Meteo.</p>
                     <p class="note warning">L’affichage dépend de la prise en charge de l’écran partagé par l’autoradio. Les tests d’interface utilisent une passerelle Android simulée ; ils ne constituent pas un essai de navigation sur votre appareil.</p>
                     <div class="actions"><button type="button" data-act="diagnostics">Actualiser le diagnostic</button><button type="button" data-act="copyDiagnostics">Copier le diagnostic</button></div><pre id="diagnostics">Diagnostic disponible dans l’application Android.</pre>
                     <p class="note">Aucune publicité, aucun suivi publicitaire, aucun serveur RoadDeck. Les services sélectionnés reçoivent les requêtes nécessaires à leur fonctionnement. Waze, Spotify, Deezer et Tuya restent des applications tierces indépendantes.</p>

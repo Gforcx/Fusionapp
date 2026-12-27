@@ -1,5 +1,6 @@
 package fr.roaddeck.launcher;
 
+import android.app.Activity;
 import android.content.*;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -16,7 +17,10 @@ final class MusicController {
     private static final Set<String> KNOWN_PLAYERS = Core.set("com.spotify.music", "deezer.android.app",
             "com.google.android.apps.youtube.music", "com.amazon.mp3", "com.apple.android.music",
             "com.aspiro.tidal", "com.qobuz.music", "com.soundcloud.android", "com.maxmpz.audioplayer",
-            "org.videolan.vlc", "com.google.android.music", "com.sec.android.app.music");
+            "org.videolan.vlc", "com.google.android.music", "com.sec.android.app.music",
+            "com.spotify.lite", "com.bandcamp.android", "com.pandora.android", "com.aimp.player",
+            "com.miui.player", "com.huawei.music", "com.sonyericsson.music", "com.android.music",
+            "in.krosbits.musicolet", "com.foobar2000.foobar2000", "com.tunein.player", "au.com.shiftyjelly.pocketcasts");
     final Context context;
     private final SharedPreferences history;
     private final Config config;
@@ -26,6 +30,17 @@ final class MusicController {
         history=context.getSharedPreferences("roaddeck-media",Context.MODE_PRIVATE);
     }
     void resumeOnStartup() { STARTUP.start(this); }
+    static boolean knownPlayer(String pkg) {return pkg!=null && KNOWN_PLAYERS.contains(pkg);}
+    static void offerStartupPanel(Activity panel) {STARTUP.offerPanel(panel);}
+    static String openingPlayer() {return STARTUP.openingPlayer();}
+    static void reportPlaying(String pkg) {STARTUP.acknowledgePlaying(pkg);}
+    boolean requestPlay(Activity caller) {return STARTUP.request(this,caller);}
+    String unavailableMessage() {
+        String pkg=targetPackage();
+        if(!installed(pkg))return "Choisissez un lecteur installé dans l’onglet Musique.";
+        if(!authorized())return "Autorisez l’accès aux notifications dans Réglages → Musique.";
+        return "Aucune lecture disponible dans "+label(pkg)+". Touchez la pochette pour ouvrir le lecteur.";
+    }
     static boolean startupPending(){return STARTUP.waitingForPlayback();}
     static boolean startupPlaying(){return STARTUP.playbackConfirmed();}
     static void cancelStartupResume() { STARTUP.cancel(); }
@@ -48,7 +63,7 @@ final class MusicController {
     }
     boolean isMusicPlayer(String pkg) {
         if(pkg==null || pkg.isEmpty() || context.getPackageName().equals(pkg) || "com.waze".equals(pkg))return false;
-        if(pkg.equals(configuredPackage()) || KNOWN_PLAYERS.contains(pkg))return true;
+        if(pkg.equals(configuredPackage()) || knownPlayer(pkg))return true;
         try {
             return context.getPackageManager().getApplicationInfo(pkg,0).category==ApplicationInfo.CATEGORY_AUDIO;
         } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {return false;}
@@ -68,11 +83,27 @@ final class MusicController {
         } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {return pkg;}
     }
     boolean authorized() {
-        android.app.NotificationManager nm=context.getSystemService(android.app.NotificationManager.class);
-        if (android.os.Build.VERSION.SDK_INT>=27)
-            return nm.isNotificationListenerAccessGranted(new ComponentName(context, MediaAccessService.class));
-        String enabled=android.provider.Settings.Secure.getString(context.getContentResolver(),"enabled_notification_listeners");
-        return enabled!=null && enabled.contains(new ComponentName(context,MediaAccessService.class).flattenToString());
+        // On some head units the component is stored in short form and the
+        // manager is still connecting during boot. Compare actual components.
+        if(MediaAccessService.connected)return true;
+        ComponentName service=new ComponentName(context, MediaAccessService.class);
+        try {
+            android.app.NotificationManager nm=context.getSystemService(android.app.NotificationManager.class);
+            if (android.os.Build.VERSION.SDK_INT>=27 && nm!=null && nm.isNotificationListenerAccessGranted(service))return true;
+        }catch(RuntimeException ignored){}
+        try {
+            String enabled=android.provider.Settings.Secure.getString(context.getContentResolver(),"enabled_notification_listeners");
+            if(enabled!=null)for(String value:enabled.split(":"))
+                if(service.equals(ComponentName.unflattenFromString(value)))return true;
+        }catch(RuntimeException ignored){}
+        return false;
+    }
+    void reconnectIfGranted() {
+        if(MediaAccessService.connected || !authorized())return;
+        try {
+            android.service.notification.NotificationListenerService.requestRebind(
+                    new ComponentName(context,MediaAccessService.class));
+        }catch(RuntimeException ignored){}
     }
     List<MediaController> sessions() {
         if(!authorized())return Collections.emptyList();
@@ -83,8 +114,17 @@ final class MusicController {
     }
     private MediaController selected(String pkg) {
         if(!isMusicPlayer(pkg))return null;
-        for(MediaController c:sessions())if(pkg.equals(c.getPackageName()))return c;
-        return null;
+        return preferred(sessions(),pkg);
+    }
+    static MediaController preferred(List<MediaController> sessions,String pkg) {
+        MediaController first=null;
+        for(MediaController c:sessions()) {
+            if(!pkg.equals(c.getPackageName()))continue;
+            PlaybackState state=c.getPlaybackState();
+            if(state!=null && state.getState()==PlaybackState.STATE_PLAYING)return c;
+            if(first==null)first=c;
+        }
+        return first;
     }
     JSONObject snapshot() throws JSONException {
         String pkg=targetPackage();
@@ -101,6 +141,7 @@ final class MusicController {
             position += (long)((SystemClock.elapsedRealtime()-p.getLastPositionUpdateTime())*p.getPlaybackSpeed());
         if(duration>0)position=Math.min(position,duration);
         long actions=p==null?0:p.getActions();
+        if(playing)j.put("resumeStatus","");
         j.put("playing",playing).put("position",position).put("duration",duration)
             .put("seekable",(actions & PlaybackState.ACTION_SEEK_TO)!=0)
             .put("canNext",(actions & PlaybackState.ACTION_SKIP_TO_NEXT)!=0)

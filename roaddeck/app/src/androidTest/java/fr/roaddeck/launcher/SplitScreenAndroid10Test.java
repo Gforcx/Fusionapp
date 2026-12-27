@@ -249,6 +249,18 @@ public final class SplitScreenAndroid10Test {
                 return view.optBoolean("artReady")&&view.optBoolean("artPlaying");
             });
             saveScreen("music-art-playing");
+            tapPanelButton(right,"musicTab","probe.musicTab");
+            await("Detected installed audio player with its launcher icon",10000,()->{
+                JSONObject view=readDomElement(right,"fixturePlayer");
+                return view.optBoolean("hit")&&view.optBoolean("playerIcon")&&view.optBoolean("currentPlayer");
+            });
+            saveScreen("music-players");
+            tapPanelButton(right,"fixturePlayer","probe.fixturePlayer");
+            await("Selected player returned to music",6000,()->{
+                JSONObject view=readDomElement(right,"source");
+                return view.optBoolean("hit")&&view.optBoolean("artPlaying");
+            });
+            assertEquals(PLAYER,controller.configuredPackage());
             chooseCard(right,"weatherSummary","weather");
             saveScreen("weather-open");
             chooseCard(right,"gateSummary","gate");
@@ -480,7 +492,7 @@ public final class SplitScreenAndroid10Test {
 
         inspectCockpit(panel,navigation,panelTask);
         panel=awaitActivity(SidePanelActivity.class,10000);
-        tapPanelButton(panel, "closeButton", "Fermer les commandes et afficher Waze en grand");
+        tapPanelButton(panel, "closeButton", "Fermer le panneau");
         await("pair closed and navigation restored full screen", 25000, () -> {
             JSONObject state = snapshot();
             // Do not repopulate API29's shared node cache with our own transitioning
@@ -547,12 +559,16 @@ public final class SplitScreenAndroid10Test {
         });
         main = automaticMain.get();
         captureStartup("startup-automatic");
+        StartupContinuity continuity=new StartupContinuity(automation,this::snapshot);
         await("automatic native pair and right panel ready", 65000, () -> {
-            JSONObject state = snapshot();
+            JSONObject state = snapshot();continuity.sample(state);
             assertNotEquals("Automatic split failed: " + state, "FAILED", state.optString("state"));
             return state.optBoolean("active") && state.optBoolean("panelReady")
                     && !state.optBoolean("startupPending");
         });
+        continuity.verify(evidenceDirectory());
+        assertTrue("Overlay committed before Waze",snapshot().optBoolean("startupCommittedBeforeLaunch"));
+        assertEquals("No interruption from temporary owner loss",0,snapshot().optInt("startupOwnerInterruptions",-1));
         SidePanelActivity panel = awaitActivity(SidePanelActivity.class, 10000);
         assertMultiWindow(panel);
         Rect navigation = awaitWindow(NAVIGATION, 10000);
@@ -564,7 +580,7 @@ public final class SplitScreenAndroid10Test {
         assertTrue("Save automatic pair", device.takeScreenshot(new File(evidenceDirectory(), "split-automatic.png")));
         writeNamedState("split-automatic.json", "ACTION_MAIN/CATEGORY_LAUNCHER alone opened the native pair");
 
-        tapPanelButton(panel, "closeButton", "Fermer les commandes et afficher Waze en grand");
+        tapPanelButton(panel, "closeButton", "Fermer le panneau");
         await("automatic pair closed to fullscreen navigation", 25000, () -> {
             JSONObject state = snapshot();
             if (state.optBoolean("active") || state.optBoolean("requested")
@@ -879,29 +895,34 @@ public final class SplitScreenAndroid10Test {
                 int dark = 0, total = 0;
                 for (int y = band.top + 1; y < band.bottom - 1; y += 2)
                     for (int x = band.left + 1; x < band.right - 1; x += 2) {
-                        // Network label and strength rail have their own positive pixel checks below.
-                        if (band.top==0 && (Math.abs(x-band.centerX())<141 || y>=band.bottom-6)) continue;
+                        // The spectrum occupies only the centre and the label sits on the right.
+                        if (band.top==0 && band.width()>device.getDisplayWidth()*.9 &&
+                            ((x>band.width()*.25&&x<band.width()*.75)||x>band.right-160))continue;
                         total++; if (isFrameColor(bitmap.getPixel(x, y))) dark++;
                     }
                 if (total == 0 || dark < total * .995) covered = false;
                 if(band.top==0 && band.width()>device.getDisplayWidth()*.90){
-                    int rail=0,label=0;
-                    for(int x=band.left+10;x<band.right-10;x++){
-                        boolean ink=false;
+                    int spectrum=0,label=0;
+                    for(int x=band.left;x<band.right;x++){
                         for(int y=band.top;y<band.bottom;y++){
                             int pixel=bitmap.getPixel(x,y);
                             if(Color.alpha(pixel)!=255)covered=false;
                             if(!isFrameColor(pixel)){
-                                if(y>=band.bottom-6)ink=true;
-                                else if(Math.abs(x-band.centerX())<141)label++;
+                                if(x>band.right-160)label++;
+                                else if(x>band.width()*.25&&x<band.width()*.75)spectrum++;
                             }
                         }
-                        if(ink)rail++;
                     }
-                    if(rail<band.width()*.91||label<16)covered=false;
+                    if(spectrum<28||label<16)covered=false;
                 }
             }
             bitmap.recycle();return covered;
+        });
+        SidePanelActivity dashboard=awaitActivity(SidePanelActivity.class,8000);
+        await("Clock entirely below the physical mask",8000,()->{
+            JSONObject time=readDomElement(dashboard,"clock");
+            double top=time.optDouble("nativeY",-1)+time.optDouble("top",-1)*time.optDouble("dpr",1);
+            return time.optBoolean("visible") && top>=content.top;
         });
         writeNamedState("system-bars-masked.json", "actual screenshot confirms opaque dark pixels inside the measured Android strips");
         Rect touched = bands.get(0);
@@ -1089,6 +1110,8 @@ public final class SplitScreenAndroid10Test {
                 + "o.artReady=!!(m&&m.classList.contains('has-art')&&bg&&bg.complete&&bg.naturalWidth>0);"
                 + "o.artPlaying=!!(m&&m.classList.contains('playing'));"
                 + "var group=document.querySelector('[data-expanded]');o.expanded=group?group.getAttribute('data-expanded'):'';"
+                + "if("+JSONObject.quote(id)+"==='fixturePlayer'){e=document.querySelector('#playerList button[data-package=\"fr.roaddeck.playerfixture\"]');"
+                + "var icon=e&&e.querySelector('img');o.playerIcon=!!(icon&&icon.complete&&icon.naturalWidth>0);o.currentPlayer=!!e&&e.getAttribute('aria-pressed')==='true';}"
                 + "var tiles=document.querySelectorAll('#appGrid .app-tile');o.visibleApps='|';o.icons=0;"
                 + "for(var i=0;i<tiles.length;i++){var t=tiles[i],pic=t.querySelector('img');"
                 + "if(t.dataset.package==='fr.roaddeck.playerfixture')o.hasPlayer=true;"

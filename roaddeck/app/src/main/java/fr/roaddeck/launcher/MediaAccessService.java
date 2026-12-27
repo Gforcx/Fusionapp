@@ -62,7 +62,10 @@ public final class MediaAccessService extends NotificationListenerService {
         @Override public void onPlaybackStateChanged(PlaybackState state) {
             if(!connected || watched.get(controller.getSessionToken())!=this)return;
             boolean now=state!=null && state.getState()==PlaybackState.STATE_PLAYING;
-            if(now && !playing)music.rememberPlaying(controller.getPackageName());
+            if(now && !playing){
+                music.rememberPlaying(controller.getPackageName());
+                MusicController.reportPlaying(controller.getPackageName());
+            }
             playing=now;
         }
         @Override public void onSessionDestroyed() {

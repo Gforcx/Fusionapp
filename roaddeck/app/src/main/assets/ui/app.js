@@ -54,7 +54,7 @@
     }
     function panelPreferences(){
         const s=state.settings;
-        return {musicName:s.musicName,splitFrame:s.splitFrame,radioBuffer:s.radioBuffer,weatherCity:s.weatherCity,hiddenApps:s.hiddenApps};
+        return {musicPackage:s.musicPackage,musicName:s.musicName,splitFrame:s.splitFrame,radioBuffer:s.radioBuffer,weatherCity:s.weatherCity,hiddenApps:s.hiddenApps};
     }
     function syncPanel(){
         relay('settings',panelPreferences());relay('favorites',state.favorites);
@@ -78,7 +78,7 @@
                     send('setHiddenApps',{items:state.settings.hiddenApps});
                 }
                 break;
-            case 'appDrawer':case 'openApp':
+            case 'musicPlayers':case 'selectPlayer':case 'appDrawer':case 'openApp':
             case 'wazeSetup':case 'openMusic':case 'media':case 'gate':case 'favorite':
             case 'radioPlay':case 'androidSettings':send(type,data);break;
         }
@@ -94,6 +94,8 @@
             if(input.type==='checkbox')input.checked=!!state.settings[input.name];
             else input.value=state.settings[input.name] === undefined?'':String(state.settings[input.name]);
         }
+        setText('spectrumToggle',state.settings.audioSpectrum?'Désactiver le spectre audio':'Activer le spectre audio');
+        setText('spectrumInfo',state.settings.audioSpectrum?'Analyse du son activée sur les appareils compatibles.':'Animation liée à la lecture et à la pause.');
         $('selectedMusic').textContent=state.settings.musicName||state.settings.musicPackage||'Aucune';
     }
     function saveSettings(extra = {}) {
@@ -191,7 +193,6 @@
     }
     function openWaze(automatic=false) {send('openWaze',{automatic:automatic===true});}
     function renderWaze() {
-        $('wazeTools').hidden=!(state.waze.requested||state.waze.active);
         const message=state.waze.message||(state.waze.accessibilityGranted?'Assistant activé. Affichez Waze à gauche.':'Activez l’assistant d’écran partagé dans les réglages.');
         setText('wazeHint',message);
         setText('wazeSetupStatus',message);
@@ -231,7 +232,7 @@
         clearSecret:()=>{send('saveSettings',{clearSecret:true});},
         weatherRefresh:()=>{if(saveSettings())send('weatherRefresh');}
     };
-    for(const type of ['wazeSetup','wazeBack','wazeClose','systemBars','appInfo','notificationAccess','permissions','notificationPermission','defaultLauncher','androidSettings','wifiSettings','bluetoothSettings','diagnostics','copyDiagnostics','openMusic','openTuya'])actions[type]=()=>send(type);
+    for(const type of ['wazeSetup','wazeBack','spectrum','systemBars','appInfo','notificationAccess','permissions','notificationPermission','defaultLauncher','androidSettings','wifiSettings','bluetoothSettings','diagnostics','copyDiagnostics','openMusic','openTuya'])actions[type]=()=>send(type);
     document.addEventListener('click',event=>{
         const section=event.target.closest('[data-section]');
         if(section){openSettings(section.dataset.section);return;}
@@ -252,6 +253,11 @@
         receive:message=>{
             const data=message.data||{};
             switch(message.type){
+                case 'spectrumState':
+                    state.settings.audioSpectrum=!!data.enabled;
+                    setText('spectrumToggle',data.enabled?'Désactiver le spectre audio':'Activer le spectre audio');
+                    setText('spectrumInfo',data.message);
+                    break;
                 case 'settings':
                     state.settings={...state.settings,...data};fillSettings();relay('settings',panelPreferences());
                     state.initialized=true; // Automatic startup belongs to the native activity lifecycle.
@@ -269,6 +275,7 @@
                 case 'radioResults':
                     if(data.request!==state.radioRequest||state.overlay!=='radio')break;
                     if(data.error){empty($('pickerResults'),data.error);notify(data.error,true);}else showStations(data.stations||[]);break;
+                case 'musicPlayers':relay('musicPlayers',data);break;
                 case 'appDrawer':relay('appDrawer',data);break;
                 case 'apps':showApps(data);break;
                 case 'cities':

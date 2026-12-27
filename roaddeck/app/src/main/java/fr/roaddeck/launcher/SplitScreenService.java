@@ -111,6 +111,46 @@ public final class SplitScreenService extends AccessibilityService {
     private boolean startupSession, startupPlacementConfirmed, startupDrawn, startupSuspended;
     private long startupStableSince, lastStartupStableMs, musicConfirmedAt;
     private boolean musicFrameRendered;
+    // A window ID is assigned before its process can answer getRoot(). For a
+    // normal task swap, keep the already-drawn curtain while resolving this ID.
+    // The limit is per continuous burst even if the ID keeps changing.
+    private final StartupOwnerWait startupOwnerWait = new StartupOwnerWait();
+    private int startupOwnerInterruptions;
+    private boolean startupCommittedBeforeLaunch, startupFrameSubmitted;
+    private boolean hasReceivedLaunch;
+    private String startupFrameSource = "";
+    private long returningUntil;
+    private String returningPackage = "";
+
+    static final class StartupOwnerWait {
+        private static final long MAX_MS = 1400;
+        private long since = -1;
+        void reset() { since = -1; }
+        boolean hold(SplitGeometry.Box box, int width, int height, long now) {
+            if (since < 0) since = now;
+            // Do not defer access to a dialog, floating panel, or small window.
+            return SplitGeometry.inside(box, width, height)
+                    && box.height() * 3L >= height * 2L && box.width() * 6L >= width
+                    && (box.left <= width / 10 || box.right >= width - width / 10)
+                    && now - since < MAX_MS;
+        }
+    }
+
+    /** Only return a player opened by this startup, never displace a manual app switch. */
+    static boolean mayReturnFromPlayer(String pkg) {
+        SplitScreenService service = instance;
+        if (service == null || Looper.myLooper() != Looper.getMainLooper()
+                || !service.startupVisible() || service.phase != Phase.RUNNING
+                || pkg == null || pkg.isEmpty() || !pkg.equals(MusicController.openingPlayer())) return false;
+        Observation o = service.observe();
+        if (o.keyguardLocked || o.inputMethodVisible || o.focusedSystemWindow
+                || o.unknownForeground || !pkg.equals(o.foregroundOtherPackage)) return false;
+        // A task remains foreground for a few frames after startActivity().
+        service.returningPackage = pkg;
+        service.returningUntil = SystemClock.uptimeMillis() + 1800;
+        return true;
+    }
+
     public static void musicFrameReady(){
         SplitScreenService service=instance;
         if(service!=null&&service.startupSession){
@@ -302,6 +342,7 @@ public final class SplitScreenService extends AccessibilityService {
 
     private void cancelStartupInternal() {
         if (!startupSession) return;
+        MusicController.cancelStartupResume();
         cancelScans();
         removeStartup();
         removeSeam();
@@ -785,6 +826,7 @@ public final class SplitScreenService extends AccessibilityService {
             fail("Waze n’est pas installé sur cet appareil.");
             return false;
         }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         cancelScans();
         removeStartup();
         if (systemBarMask != null) systemBarMask.hide();
@@ -795,6 +837,10 @@ public final class SplitScreenService extends AccessibilityService {
         closePanelTasks();
         overallDeadline = SystemClock.uptimeMillis() + 55000;
         startupSession = true;
+        startupOwnerWait.reset();
+        hasReceivedLaunch = startupCommittedBeforeLaunch = startupFrameSubmitted = false;
+        startupFrameSource = "";
+        startupOwnerInterruptions = 0;
         lastStartupStableMs = 0;
         musicConfirmedAt = 0;
         musicFrameRendered = false;
@@ -813,6 +859,8 @@ public final class SplitScreenService extends AccessibilityService {
             // Keep the launch pending; never launch behind or dismiss that dialog.
             if (!launching.hasWindowFocus()) return;
             pendingFirstLaunch = null;
+            startupCommittedBeforeLaunch = startupVisible() && startupFrameSubmitted;
+            hasReceivedLaunch = true;
             try { launching.startActivity(intent); }
             catch (RuntimeException error) { fail("Impossible d’ouvrir Waze : " + error.getClass().getSimpleName()); }
         };
@@ -859,24 +907,44 @@ public final class SplitScreenService extends AccessibilityService {
             boolean exact = location[0] == 0 && location[1] == 0
                     && view.getWidth() == startupBounds.width() && view.getHeight() == startupBounds.height();
             startupPlacementConfirmed = exact;
-            view.setAlpha(exact && !startupSuspended ? 1f : 0f);
-            if (!exact && view.getWidth() > 0 && view.getHeight() > 0)
+            // Insets can change in two successive layouts while Android docks
+            // the app. A transient mismatch must not blank an existing surface.
+            view.setAlpha(!startupSuspended && (exact || startupDrawn) ? 1f : 0f);
+            if (!exact && view.getWidth() > 0 && view.getHeight() > 0) {
                 startupError = "Position plein écran du chargement refusée par Android.";
+            } else if (exact) startupError = "";
             publish();
         });
-        candidate.getViewTreeObserver().addOnDrawListener(new ViewTreeObserver.OnDrawListener() {
+        candidate.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             private boolean scheduled;
-            @Override public void onDraw() {
-                if (candidate != startupView || !startupPlacementConfirmed || startupSuspended || startupDrawn || scheduled) return;
+            private void ready(String source) {
+                if (candidate != startupView || startupDrawn || !scheduled) return;
+                scheduled = false;
+                if (!startupPlacementConfirmed || startupSuspended || !candidate.isShown()) return;
+                startupFrameSubmitted = true;
+                startupFrameSource = source;
+                startupDrawn = true;
+                publish();
+                runFirstLaunch();
+            }
+            @Override public boolean onPreDraw() {
+                if (candidate != startupView || !startupPlacementConfirmed || startupSuspended
+                        || startupDrawn || scheduled) return true;
                 scheduled = true;
-                // Leave one frame for composition before replacing the visible activity.
-                candidate.postOnAnimation(() -> {
-                    scheduled = false;
-                    if (candidate != startupView || !startupPlacementConfirmed || startupSuspended) return;
-                    startupDrawn = true;
-                    publish();
-                    runFirstLaunch();
-                });
+                // onDraw only records commands. On API 29+ wait for the renderer
+                // to submit the full-screen buffer and then a display refresh.
+                if (Build.VERSION.SDK_INT >= 29 && candidate.isHardwareAccelerated()) {
+                    try {
+                        candidate.getViewTreeObserver().registerFrameCommitCallback(() ->
+                                candidate.postOnAnimation(() -> ready("frame-commit")));
+                        // A few OEM renderers never deliver the commit callback.
+                        candidate.postDelayed(() -> candidate.postOnAnimation(() -> ready("vsync-timeout")), 850);
+                        return true;
+                    } catch (RuntimeException ignored) { }
+                }
+                // API 26–28 and software renderers submit synchronously on draw.
+                candidate.postOnAnimation(() -> candidate.postOnAnimation(() -> ready("double-vsync")));
+                return true;
             }
         });
         try {
@@ -884,7 +952,8 @@ public final class SplitScreenService extends AccessibilityService {
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                     PixelFormat.TRANSLUCENT);
             params.gravity = Gravity.TOP | Gravity.LEFT;
             params.windowAnimations = 0;
@@ -953,14 +1022,26 @@ public final class SplitScreenService extends AccessibilityService {
             boolean frameSettled = !frameEnabled || framePrepared() || framePlacementFailed || latest.decorationObstructed;
             boolean barsSettled = !coverSystemBars || latest.barExclusions.isEmpty() || systemBarMask==null
                     || systemBarMask.prepared() || now>=startupReadyDeadline-10500;
-            boolean awaitAudio=MusicController.startupPending();
+            if (MusicController.startupPending() && panelReady && confirmedPair(latest)
+                    && (latest.panelFocused || latest.wazeFocused) && startupVisible()
+                    && MusicController.openingPlayer().isEmpty()) {
+                Activity panel = panelDecor.get();
+                if (panel instanceof SidePanelActivity && panel.isInMultiWindowMode() && visibleActivity(panel))
+                    MusicController.offerStartupPanel(panel);
+            }
+            boolean warming = !MusicController.openingPlayer().isEmpty();
+            if (warming) {
+                startupStableSince = 0;
+                enqueue(180);
+            }
+            boolean awaitAudio=MusicController.startupPending() || warming;
             if(!awaitAudio && MusicController.startupPlaying() && !musicFrameRendered){
                 if(musicConfirmedAt==0)musicConfirmedAt=now;
                 awaitAudio=now-musicConfirmedAt<1900;
             }
             if(startupView!=null)startupView.setStage(!panelReady||!frameSettled||!barsSettled
                     ?"Mise en place du tableau de bord…":awaitAudio?"Reprise de la musique…":"Finalisation…");
-            if (confirmedPair(latest) && panelReady && frameSettled
+            if (!warming && confirmedPair(latest) && panelReady && frameSettled
                     && (latest.panelFocused || latest.wazeFocused)) {
                 // Re-read the actual Android windows before releasing the curtain.
                 // A resize, task replacement or lost render restarts the interval.
@@ -1013,10 +1094,14 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     private void removeStartup() {
+        if (startupSession && !MusicController.openingPlayer().isEmpty()) MusicController.cancelStartupResume();
         ++startupGeneration;
         pendingFirstLaunch = null;
         startupActivity = null;
         startupSession = false;
+        startupOwnerWait.reset();
+        returningUntil = 0;
+        returningPackage = "";
         startupReadyDeadline = 0;
         startupFocusPausedAt = 0;
         startupStableSince = 0;
@@ -1081,6 +1166,7 @@ public final class SplitScreenService extends AccessibilityService {
                 || unexpectedStartupApplication(latest))) {
             // A permission dialog, lock screen or deliberately opened app must be
             // accessible immediately. Do not relaunch RoadDeck over that surface.
+            MusicController.cancelStartupResume();
             cancelScans();
             removeStartup();
             removeSeam();
@@ -1091,7 +1177,27 @@ public final class SplitScreenService extends AccessibilityService {
             publish();
             return;
         }
+        if (!latest.unknownForeground) startupOwnerWait.reset();
         if (startupSession && (latest.focusedSystemWindow || latest.unknownForeground)) {
+            // Accessibility reports a new app window before its owner query
+            // completes. Never suspend for a single unresolved task frame. Do
+            // not advance the split, activate controls, or release the curtain
+            // until the package is known. System windows always take priority.
+            Activity launcher = startupActivity == null ? null : startupActivity.get();
+            boolean ownStartupWindow = pendingFirstLaunch != null && visibleActivity(launcher)
+                    && launcher.hasWindowFocus();
+            boolean taskTransition = hasReceivedLaunch && startupDrawn && !startupSuspended;
+            if (latest.unknownForeground && !latest.focusedSystemWindow
+                    && (ownStartupWindow || taskTransition) && now <= overallDeadline
+                    && startupOwnerWait.hold(latest.unknownTaskBounds,
+                            latest.screenWidth, latest.screenHeight, now)) {
+                startupStableSince = 0;
+                enqueue(85);
+                publish();
+                return;
+            }
+            if (taskTransition && latest.unknownForeground && !latest.focusedSystemWindow)
+                startupOwnerInterruptions++;
             suspendStartup(true);
             if (startupFocusPausedAt == 0) startupFocusPausedAt = now;
             if (now > overallDeadline) {
@@ -1241,6 +1347,9 @@ public final class SplitScreenService extends AccessibilityService {
     private boolean unexpectedStartupApplication(Observation observation) {
         String owner = observation.foregroundOtherPackage;
         if (owner == null || owner.isEmpty()) return false;
+        if (phase == Phase.RUNNING && (owner.equals(MusicController.openingPlayer())
+                || (owner.equals(returningPackage) && SystemClock.uptimeMillis() < returningUntil)))
+            return false;
         // Native split briefly displays the system's task picker. Allow it only
         // while one of the two tasks is being docked, not during normal operation.
         boolean arranging = phase == Phase.WAIT_DOCK_WAZE || phase == Phase.WAIT_DOCK_PANEL
@@ -1329,7 +1438,8 @@ public final class SplitScreenService extends AccessibilityService {
 
     private Intent wazeIntent() {
         Intent intent = getPackageManager().getLaunchIntentForPackage(WAZE);
-        if (intent != null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (intent != null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | (startupSession ? Intent.FLAG_ACTIVITY_NO_ANIMATION : 0));
         return intent;
     }
 
@@ -1344,7 +1454,8 @@ public final class SplitScreenService extends AccessibilityService {
         try {
             // No LAUNCH_ADJACENT: after docking, Recents may own the secondary focus;
             // asking for its opposite side would replace Waze in the primary stack.
-            startActivity(new Intent().setClassName(this, PANEL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            startActivity(new Intent().setClassName(this, PANEL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | (startupSession ? Intent.FLAG_ACTIVITY_NO_ANIMATION : 0)));
         } catch (RuntimeException error) {
             fail("Impossible d’ouvrir le panneau RoadDeck : " + error.getClass().getSimpleName());
         }
@@ -1496,7 +1607,10 @@ public final class SplitScreenService extends AccessibilityService {
                 if (window.id == observation.wazeWindowId || window.id == observation.panelWindowId) continue;
                 String owner = windowPackages.get(window.id);
                 if (window.focused && (owner == null || (!WAZE.equals(owner) && !getPackageName().equals(owner)))) {
-                    if (owner == null) observation.unknownForeground = true;
+                    if (owner == null) {
+                        observation.unknownForeground = true;
+                        observation.unknownTaskBounds = window.bounds;
+                    }
                     if (owner != null) observation.foregroundOtherPackage = owner;
                     blockDecoration(observation, "Une autre application est au premier plan.");
                 } else {
@@ -1901,6 +2015,9 @@ public final class SplitScreenService extends AccessibilityService {
                     .put("startupPending", startupSession)
                     .put("startupPlacementConfirmed", startupPlacementConfirmed)
                     .put("startupSuspended", startupSuspended)
+                    .put("startupCommittedBeforeLaunch", startupCommittedBeforeLaunch)
+                    .put("startupFrameSource", startupFrameSource)
+                    .put("startupOwnerInterruptions", startupOwnerInterruptions)
                     .put("lastStartupStableMs", lastStartupStableMs)
                     .put("musicStartupPending", MusicController.startupPending())
                     .put("musicPlaybackConfirmed", MusicController.startupPlaying())
@@ -2023,7 +2140,7 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     private static final class Observation {
-        SplitGeometry.Box waze, panel, other;
+        SplitGeometry.Box waze, panel, other, unknownTaskBounds;
         boolean divider, wazeFocused, panelFocused, decorationObstructed;
         boolean inputMethodVisible, focusedSystemWindow, keyguardLocked, unknownForeground;
         String foregroundOtherPackage = "";

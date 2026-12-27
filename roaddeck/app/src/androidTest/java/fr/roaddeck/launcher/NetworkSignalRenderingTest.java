@@ -45,7 +45,7 @@ public final class NetworkSignalRenderingTest {
         assertNotEquals(NetworkSignal.offline().type, NetworkSignal.unavailable().type);
     }
 
-    @Test public void fullWidthGaugeIsPassiveOpaqueAndClearsAfterNetworkLoss() throws Throwable {
+    @Test public void spectrumIsOpaqueAndNetworkRemainsRightAligned() throws Throwable {
         Instrumentation test = InstrumentationRegistry.getInstrumentation();
         Context context = test.getTargetContext();
         AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -72,30 +72,20 @@ public final class NetworkSignalRenderingTest {
                         canvas.save();
                         canvas.translate(0, i * height);
                         canvas.clipRect(0, 0, width, height);
-                        view.draw(canvas);
+                        canvas.drawColor(BACKGROUND);
+                        view.drawStrip(canvas,width,height,1000L+i*105,true,false);
                         canvas.restore();
-                        int label = 0, track = 0, filled = 0;
-                        int yTrack = height - Math.round(3 * d);
-                        for (int y = 0; y < height; y++) {
-                            for (int x = 0; x < width; x++) {
-                                int pixel = output.getPixel(x, i * height + y);
-                                if (Color.alpha(pixel) != 255) fail("Transparent pixel in top mask");
-                                if (y < height - 6 * d && pixel != BACKGROUND) {
-                                    label++;
-                                    assertTrue("Header outside its safe center",
-                                            Math.abs(x - width / 2) <= 140 * d);
-                                }
-                                if (y == yTrack) {
-                                    if (pixel != BACKGROUND) track++;
-                                    if (Color.red(pixel) > 90 || Color.green(pixel) > 100) filled++;
-                                }
-                            }
+                        int label=0,spectrum=0;
+                        for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                            int pixel=output.getPixel(x,i*height+y);
+                            assertEquals("Opaque header",255,Color.alpha(pixel));
+                            if(pixel==BACKGROUND)continue;
+                            if(x>width-150*d)label++;
+                            else if(x>width*.25f&&x<width*.75f)spectrum++;
+                            else fail("No gauge or pixels outside the centre visualization and right signal");
                         }
-                        assertTrue("The network label must be visible", label > 30);
-                        assertTrue("The track runs across the entire strip", track >= width * .97);
-                        if (sample.level < 0) assertEquals("No invented level", 0, filled);
-                        else assertEquals("Measured fill fraction", sample.level / 100f,
-                                filled / (float) track, .02f);
+                        assertTrue("Network visible in right corner",label>30);
+                        assertTrue("Spectrum visible in centre",spectrum>130);
                     }
                     File dir = context.getExternalFilesDir(null);
                     assertNotNull(dir);
@@ -107,5 +97,28 @@ public final class NetworkSignalRenderingTest {
             } catch (Throwable problem) { failure.set(problem); }
         });
         if (failure.get() != null) throw failure.get();
+    }
+
+    @Test public void spectrumReflectsFrequencyAndReservesOnlyMissingInset(){
+        float[] out=new float[PlaybackSpectrum.BANDS];
+        byte[] bins=new byte[1024];
+        bins[4]=100;
+        PlaybackSpectrum.bands(bins,48000,out);
+        int low=peak(out);assertTrue(low<10&&out[low]>.6f);
+        bins[4]=0;bins[401]=-98;
+        PlaybackSpectrum.bands(bins,48000,out);
+        int high=peak(out);
+        assertTrue(high>low+12&&out[high]>.6f&&out[low]==0f);
+        bins[401]=0;
+        PlaybackSpectrum.bands(bins,48000,out);
+        for(float value:out)assertEquals(0f,value,0f);
+        assertEquals(48,PanelInsets.overlap(0,600,48));
+        assertEquals(31,PanelInsets.overlap(17,600,48));
+        assertEquals(0,PanelInsets.overlap(48,600,48));
+        assertEquals(0,PanelInsets.overlap(72,600,48));
+    }
+    private static int peak(float[] a){
+        int max=0;for(int i=1;i<a.length;i++)if(a[i]>a[max])max=i;
+        return max;
     }
 }

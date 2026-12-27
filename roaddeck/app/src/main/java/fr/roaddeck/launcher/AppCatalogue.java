@@ -29,25 +29,60 @@ final class AppCatalogue {
     void cancel() { generation.incrementAndGet(); }
 
     void request(Context owner, ExecutorService executor, int request, Output output) {
+        query(owner,executor,request,output,false,false);
+    }
+
+    void players(Context owner, ExecutorService executor, int request, Output output, boolean all) {
+        query(owner,executor,request,output,true,all);
+    }
+
+    private void query(Context owner, ExecutorService executor, int request, Output output, boolean players, boolean all) {
         final Context context=owner.getApplicationContext();
+        final String event=players?"musicPlayers":"appDrawer";
         final int run=generation.incrementAndGet();
         executor.execute(()->{
             try {
                 PackageManager pm=context.getPackageManager();
                 ArrayList<Entry> entries=new ArrayList<>();
                 Set<String> seen=new HashSet<>();
+                String current="";
+                Set<String> audio=new HashSet<>();
+                if(players) {
+                    MusicController music=new MusicController(context,new Config(context));
+                    current=music.targetPackage();
+                    audio.add(current);
+                    audio.add(music.configuredPackage());
+                    for(android.media.session.MediaController c:music.sessions())audio.add(c.getPackageName());
+                    for(Intent match:new Intent[]{new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC),
+                            new Intent(Intent.ACTION_VIEW).setType("audio/*"),
+                            new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)}) {
+                        for(ResolveInfo info:pm.queryIntentActivities(match,0))
+                            if(info.activityInfo!=null)audio.add(info.activityInfo.packageName);
+                    }
+                    for(ResolveInfo info:pm.queryIntentServices(new Intent(android.service.media.MediaBrowserService.SERVICE_INTERFACE),0))
+                        if(info.serviceInfo!=null)audio.add(info.serviceInfo.packageName);
+                }
                 for(ResolveInfo info:pm.queryIntentActivities(launcher(),0)){
                     ActivityInfo a=info.activityInfo;
                     if(!visible(context,a))continue;
                     String key=new ComponentName(a.packageName,a.name).flattenToString();
-                    if(!seen.add(key))continue;
+                    if(players){
+                        if("com.waze".equals(a.packageName))continue;
+                        if(!all && !audio.contains(a.packageName) && !MusicController.knownPlayer(a.packageName)
+                                && a.applicationInfo.category!=android.content.pm.ApplicationInfo.CATEGORY_AUDIO)continue;
+                    }
+                    if(!seen.add(players?a.packageName:key))continue;
                     String name=a.packageName;
                     try { CharSequence label=info.loadLabel(pm);if(label!=null&&!label.toString().trim().isEmpty())name=label.toString().trim(); }
                     catch(RuntimeException ignored){}
                     entries.add(new Entry(info,key,name));
                 }
                 Collator collator=Collator.getInstance(Locale.getDefault());
-                entries.sort((a,b)->collator.compare(a.name,b.name));
+                final String selected=current;
+                entries.sort((a,b)->{
+                    int priority=Boolean.compare(b.info.activityInfo.packageName.equals(selected),a.info.activityInfo.packageName.equals(selected));
+                    return priority!=0?priority:collator.compare(a.name,b.name);
+                });
                 int cursor=0;
                 do {
                     boolean first=cursor==0;
@@ -63,12 +98,12 @@ final class AppCatalogue {
                                 .put("component",e.key).put("name",e.name).put("icon",artwork));
                     }
                     if(run!=generation.get())return;
-                    output.send("appDrawer",new JSONObject().put("request",request).put("items",items)
-                            .put("reset",first).put("done",cursor>=entries.size()));
+                    output.send(event,new JSONObject().put("request",request).put("items",items)
+                            .put("selected",selected).put("reset",first).put("done",cursor>=entries.size()));
                 } while(cursor<entries.size());
             } catch(Exception error){
                 if(run==generation.get())try{
-                    output.send("appDrawer",new JSONObject().put("request",request).put("reset",true)
+                    output.send(event,new JSONObject().put("request",request).put("reset",true)
                             .put("items",new JSONArray()).put("done",true).put("error","Liste indisponible. Réessayez."));
                 }catch(Exception ignored){}
             }
@@ -100,6 +135,27 @@ final class AppCatalogue {
         final ResolveInfo info;
         final String key,name;
         Entry(ResolveInfo i,String k,String n){info=i;key=k;name=n;}
+    }
+
+    // Check installed components again at selection time. Never trust a WebView-supplied label.
+    static void selectPlayer(Activity host,Config config,MusicController music,String pkg) throws Exception {
+        if(pkg==null || !pkg.matches("[A-Za-z0-9_.]{1,200}") || "com.waze".equals(pkg) || host.getPackageName().equals(pkg))
+            throw new Exception("Lecteur invalide.");
+        PackageManager pm=host.getPackageManager();
+        String name=null;
+        for(ResolveInfo info:pm.queryIntentActivities(launcher().setPackage(pkg),0)){
+            if(!visible(host,info.activityInfo)||!pkg.equals(info.activityInfo.packageName))continue;
+            CharSequence label=info.loadLabel(pm);
+            name=label==null?pkg:label.toString().trim();
+            if(name.isEmpty()||name.length()>256)name=pkg;
+            break;
+        }
+        if(name==null)throw new Exception("Cette application n’est plus disponible.");
+        if(!music.targetPackage().equals(pkg))try{music.control("pause",0);}catch(Exception ignored){}
+        if(RadioService.instance!=null)RadioService.instance.pause();
+        config.save(new JSONObject().put("musicPackage",pkg).put("musicName",name));
+        music.onPlayerChosen();
+        if(!music.requestPlay(host))throw new Exception(music.unavailableMessage());
     }
 
     static void launch(Activity host,String pkg,String selected) throws Exception {

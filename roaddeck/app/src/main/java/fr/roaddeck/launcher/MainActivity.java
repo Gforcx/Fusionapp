@@ -110,7 +110,10 @@ public class MainActivity extends Activity {
         super.onResume();resumed=true;fullscreen();
         stopService(new Intent(this,OverlayService.class));
         if(isPanelSettings())SplitScreenService.onPanelState(true,isInMultiWindowMode());
-        if(ready){pushState();emit("wazeState",overlaySnapshot());}
+        if(ready){
+            boolean enabled=PlaybackSpectrum.enabled(this);
+            emit("spectrumState",obj("enabled",enabled,"message",enabled?"Analyse du son activée sur les appareils compatibles.":"Animation liée à la lecture et à la pause."));
+            pushState();emit("wazeState",overlaySnapshot());}
         scheduleAutomaticSplit();
     }
     @Override protected void onPause(){resumed=false;main.removeCallbacks(autoStartCheck);super.onPause();}
@@ -137,6 +140,7 @@ public class MainActivity extends Activity {
     }
     private JSONObject settingsForUi() throws JSONException {
         JSONObject settings=config.publicSettings();
+        settings.put("audioSpectrum",PlaybackSpectrum.enabled(this));
         if(isPanelSettings()||getIntent().getBooleanExtra("skipWazeAuto",false))settings.put("suppressAutoWaze",true);
         return settings;
     }
@@ -273,13 +277,20 @@ public class MainActivity extends Activity {
             case "ready": ready=true;emit("settings",settingsForUi());emit("favorites",config.favorites());emit("weather",config.weather());emit("diagnostics",diagnostics());pushState();emit("wazeState",overlaySnapshot());main.postDelayed(this::showPendingPage,100);reportPanelDrawReady();if(pendingAutoMessage!=null){toast(pendingAutoMessage);pendingAutoMessage=null;}break;
             case "cockpitReady":cockpitReady=true;finishWaitingPanel(startupCover);break;
             case "settingsVisibility": settingsOpen=d.optBoolean("open");if(!settingsOpen)scheduleAutomaticSplit();break;
-            case "saveSettings": String prior=config.string("musicPackage","com.spotify.music");config.save(d);
-                if(!prior.equals(config.string("musicPackage","com.spotify.music")))music.onPlayerChosen();
+            case "saveSettings": config.save(d);
+                if(d.has("musicPackage"))music.onPlayerChosen();
                 if(!config.bool("musicAutoResume",true))MusicController.cancelStartupResume();
                 if(!config.bool("splitAutoStart",true))consumeAutomaticEntry();SplitScreenService.settingsChanged();applyScreenSettings();nextWeatherAttempt=0;emit("settings",config.publicSettings());emit("saved",obj("message","Réglages enregistrés sur cet appareil"));pushState();break;
             case "openWaze": openWaze(d);break;
             case "permissions": musicPermissionHelp();break;
             case "appInfo": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));break;
+            case "spectrum":
+                if(visible&&!isFinishing()){
+                    if(PlaybackSpectrum.enabled(this))changeSpectrum(false);
+                    else if(PlaybackSpectrum.granted(this))changeSpectrum(true);
+                    else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},56);
+                }
+                break;
             case "notificationAccess": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));break;
             case "wazeSetup": requestSplitSetup();break;
             case "wazeClose": SplitScreenService.closePair(this);emit("wazeState",overlaySnapshot());break;
@@ -298,6 +309,12 @@ public class MainActivity extends Activity {
             case "apps": listApps(d.optString("purpose","open"));break;
             case "setHiddenApps":config.saveHiddenApps(d.getJSONArray("items"));break;
             case "appDrawer": apps.request(this,io,d.optInt("request"),this::emit);break;
+            case "musicPlayers":apps.players(this,io,d.optInt("request"),this::emit,d.optBoolean("all"));break;
+            case "selectPlayer":
+                if(!visible||isFinishing()||isDestroyed())break;
+                try{AppCatalogue.selectPlayer(this,config,music,d.optString("package"));}
+                finally{emit("settings",settingsForUi());pushState();}
+                break;
             case "openApp":
                 String pkg=d.optString("package");
                 if("com.waze".equals(pkg))openWaze(d);
@@ -308,9 +325,7 @@ public class MainActivity extends Activity {
                 String action=d.optString("action");
                 if(action.equals("toggle")&&RadioService.instance!=null)RadioService.instance.pause();
                 if(!music.control(action,d.optLong("position"))) {
-                    if(!music.authorized())toast("Autoriser l’accès aux notifications dans Réglages > Musique.");
-                    else if(action.equals("toggle"))AppCatalogue.launch(this,music.targetPackage(),null);
-                    else toast("Lancer d’abord une lecture dans l’application musicale.");
+                    if(!action.equals("toggle")||!music.requestPlay(this))toast(music.unavailableMessage());
                 }
                 pushState();break;
             case "radioSearch":
@@ -332,6 +347,15 @@ public class MainActivity extends Activity {
             case "weatherRefresh": nextWeatherAttempt=0;refreshWeather(true);break;
             default:throw new IllegalArgumentException("Commande inconnue");
         }
+    }
+    private void changeSpectrum(boolean enabled){
+        PlaybackSpectrum.enable(this,enabled);
+        emit("spectrumState",obj("enabled",enabled,"message",enabled?
+            "Analyse du son activée sur les appareils compatibles.":"Animation liée à la lecture et à la pause."));
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==56)changeSpectrum(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED&&PlaybackSpectrum.granted(this));
     }
     private boolean installed(String pkg){return getPackageManager().getLaunchIntentForPackage(pkg)!=null;}
     private void launchPackage(String pkg) throws Exception {

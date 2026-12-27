@@ -37,14 +37,13 @@ with sync_playwright() as p:
         check(page.evaluate('calls[0].type')=='ready','Initial native handshake')
         check(page.locator('.media').count()==1,'Only one media tile')
         check(not errors,f'No JS errors {width}x{height}')
-        for selector in ['#settings','#musicTab','#radioTab','#playButton','#gateSummary','#appsButton','#weatherSummary','#hideButton','#closeButton']:
+        for selector in ['#settings','#musicTab','#radioTab','#playButton','#gateSummary','#appsButton','#weatherSummary','#closeButton']:
             b=page.locator(selector).bounding_box()
             check(b is not None and b['x']>=-1 and b['y']>=-1 and b['x']+b['width']<=width+1 and b['y']+b['height']<=height+1,f'{selector} within {width}x{height}: {b}')
         page.locator('#radioTab').click()
         check(page.locator('#trackTitle').inner_text()=='Choisir une radio','No fabricated playback')
         page.locator('#musicTab').click()
-        page.locator('#hideButton').click()
-        check(page.evaluate('calls.at(-1).type')=='collapse','Collapse action is reachable')
+        check(page.locator('#hideButton').count()==0,'No duplicate exit action')
         page.locator('#closeButton').click()
         check(page.evaluate('calls.at(-1).type')=='stop','Stop action is reachable')
         if width==348:

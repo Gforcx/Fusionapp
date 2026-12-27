@@ -16,7 +16,7 @@ check(!html.includes('name="overlayWidth"'), 'No fake application-owned split pe
 check(html.includes('Activer l’assistant d’écran partagé'), 'Accessibility setup action is explained');
 check(html.includes('Android contrôle la séparation'), 'System-controlled divider is disclosed');
 check(!/par-dessus|sans bordure|mode overlay/.test(html), 'No obsolete overlay or borderless promise');
-check(html.includes('RoadDeck 0.5.5') && panelHtml.includes('RoadDeck 0.5.5'), 'Version labels agree');
+check(html.includes('RoadDeck 0.5.6') && panelHtml.includes('RoadDeck 0.5.6'), 'Version labels agree');
 check(html.includes('type="checkbox" name="splitFrame">Habillage autour de Waze'), 'Shared frame can be disabled from Waze settings');
 for (const field of ['frameLeft','frameTop','frameRight','frameBottom']) {
     check(html.includes('type="number" name="'+field+'" min="0" max="40" step="1" required'), 'Bounded margin input: ' + field);
@@ -29,7 +29,7 @@ check(html.includes('type="checkbox" name="splitCoverBars">Masquer visuellement 
 check(html.includes('L’habillage recouvre les barres Android sans agrandir les fenêtres.'), 'Visual cover does not claim to resize or remove native bars');
 check(html.includes('id="barMaskStatus" class="note" aria-live="polite"'), 'Native bar covering status can be announced');
 check(panelHtml.includes('id="systemBarsButton" data-act="systemBars"'), 'The right panel always offers access to Android controls');
-check(panelHtml.includes('‹ Waze en grand'), 'Sidebar collapse wording describes fullscreen navigation');
+check(!/Waze en grand|Ouvrir à droite|hideButton/.test(panelHtml+html),'Duplicate controls removed');
 check(css.includes('.panel-settings .two-cols{grid-template-columns:minmax(0,1fr)'), 'Compact settings form has one column');
 check(css.includes('.panel-settings>:not(.overlay):not(.toast){display:none!important}'), 'Compact mode hides the launcher background');
 check(css.includes('.panel-settings .settings-content{min-height:0;'), 'Compact settings content can scroll independently');
@@ -70,7 +70,7 @@ compact.clickAction('wazeSetup');
 check(compact.calls[compact.calls.length-1].type === 'wazeSetup', 'Setup asks native Android accessibility settings');
 rd.receive({type:'wazeState', data:{mode:'split',active:false,requested:true,accessibilityGranted:false,message:'Activez l’assistant RoadDeck.'}});
 check(compact.get('wazeHint').textContent === 'Activez l’assistant RoadDeck.' && compact.get('wazeSetupStatus').textContent === 'Activez l’assistant RoadDeck.', 'Native split status appears on home and setup');
-check(compact.get('wazeTools').hidden === false, 'Pending split controls stay available');
+check(!html.includes('wazeTools'), 'No duplicate fullscreen control in the launcher');
 const frameUnavailable = 'Habillage non dessiné : limites de Waze indisponibles.';
 rd.receive({type:'wazeState',data:{active:true,frameEnabled:true,frameVisible:false,frameStatus:frameUnavailable}});
 check(compact.get('frameStatus').textContent === frameUnavailable, 'Settings show the exact native frame status');
@@ -239,8 +239,6 @@ sidebar.get('cancelGate').click();
 check(sidebar.calls[sidebar.calls.length-1].type === 'gateCancel' && sidebar.get('confirm').hidden === true, 'Cancel clears the confirmation');
 sidebar.clickAction('expandMusic');
 check(sidebar.get('panel').dataset.expanded==='music'&&sidebar.get('gateSummary').getAttribute('aria-expanded')==='false','Tap compact player to restore the single enlarged media card');
-sidebar.clickAction('collapse');
-check(sidebar.calls[sidebar.calls.length-1].type === 'collapse', 'Fullscreen navigation keeps the existing native action');
 sidebar.clickAction('stop');
 check(sidebar.calls[sidebar.calls.length-1].type === 'stop', 'Sidebar close keeps the existing native action');
 
@@ -358,8 +356,39 @@ check(sidebar.get('albumBackdrop').getAttribute('src')==='cover.webp'&&!sidebar.
 sidebar.clickAction('favorite');
 check(sidebar.calls[sidebar.calls.length-1].type==='favorite'&&sidebar.calls[sidebar.calls.length-1].data.url==='https://example.invalid/radio','The radio favorite action is preserved');
 sidebar.clickAction('music');
-check(sidebar.get('sources').textContent==='Ouvrir à droite ›','The right player launch action has a visible label');
+check(sidebar.get('sources').hidden===true,'No redundant player button on music');
 sidebar.clickAction('source');
 check(sidebar.calls[sidebar.calls.length-1].type==='openMusic','Opening the selected player is distinct from transport play');
 
+{
+sidebar.clickAction('music');
+const query=sidebar.calls[sidebar.calls.length-1];
+check(query.type==='musicPlayers'&&!query.data.all,'Second tap queries installed players');
+const samplePlayers=[{name:'Test',package:'fr.lecteur',icon:'data:image/png;base64,AAAA'},{name:'Doublon',package:'fr.lecteur'},{name:'Waze',package:'com.waze'}];
+const receivePicker=d=>sidebar.context.RoadDeckOverlay.receive({type:'musicPlayers',data:d});
+receivePicker({request:query.data.request,selected:'fr.lecteur',items:samplePlayers,reset:true,done:true});
+const tile=sidebar.get('playerList').firstChild;
+check(sidebar.get('playerList').children.length===1 && tile.getAttribute('aria-pressed')==='true','One icon per player with current selection, no navigation');
+sidebar.get('otherPlayers').click();
+check(sidebar.calls[sidebar.calls.length-1].data.all===true,'Fallback includes uncategorized apps');
+const callCount=sidebar.calls.length;tile.click();
+check(sidebar.calls.length===callCount,'Stale player tile cannot select an app');
+receivePicker({request:query.data.request+1,items:samplePlayers,reset:true,done:true});
+sidebar.get('playerList').firstChild.click();
+check(sidebar.get('players').hidden&&sidebar.calls[callCount].type==='selectPlayer'&&sidebar.calls[callCount].data.package==='fr.lecteur','Choice closes and targets the package');
+sidebar.clickAction('radio');
+sidebar.context.RoadDeckOverlay.receive({type:'state',data:{radio:{url:'https://test.invalid',art,playing:true}}});
+check(sidebar.get('radioArt').hidden&&sidebar.get('cover').getAttribute('src')===art&&sidebar.get('albumBackdrop').getAttribute('src')===art,'Real radio art in card and backdrop');
+check(sidebar.get('summaryRadio').hidden&&!sidebar.get('summaryCover').hidden&&sidebar.get('mediaCard').classList.contains('playing'),'Collapsed radio uses same image');
+sidebar.clickAction('favorite');
+check(!('art' in sidebar.calls[sidebar.calls.length-1].data),'Image data never stored as a favorite');
+sidebar.context.RoadDeckOverlay.receive({type:'state',data:{radio:{url:'https://other.invalid',art:'https://server.invalid'}}});
+check(!sidebar.get('radioArt').hidden&&sidebar.get('cover').getAttribute('src')==='cover.webp','Station change clears stale art and disallows remote WebView image loads');
+sidebar.clickAction('music');sidebar.clickAction('music');
+check(sidebar.context.RoadDeckOverlay.dismissModal()&&sidebar.get('players').hidden,'Android Back dismisses picker first');
+compact.clickAction('spectrum');
+check(compact.calls[compact.calls.length-1].type==='spectrum','Explicit native audio spectrum request');
+rd.receive({type:'spectrumState',data:{enabled:true,message:'Activé'}});
+check(compact.get('spectrumInfo').textContent==='Activé','Permission state shown in settings');
+}
 console.log('PASS: ' + checks + ' split/compact-settings assertions; DOM/Android bridge simulated, no browser or device used.');

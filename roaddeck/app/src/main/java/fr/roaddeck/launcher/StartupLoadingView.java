@@ -29,8 +29,8 @@ import android.widget.TextView;
  * The caller owns the window and the timeout, and must call destroy when discarding it.
  */
 public final class StartupLoadingView extends FrameLayout {
-    private static final int CYCLE_FRAMES = 132;
-    private static final long DRAW_INTERVAL_NANOS = 33_333_333L;
+    private static final long CYCLE_NANOS = 4_400_000_000L;
+    private static final long SOFTWARE_FRAME_NANOS = 33_333_333L;
     private final float density;
     private final BackdropView backdrop;
     private final LogoView logo;
@@ -138,7 +138,7 @@ public final class StartupLoadingView extends FrameLayout {
         // antialiased text and child views have been composited. The API 29 software
         // renderer can round a SRC_OVER result to alpha 254; an opaque backing pass
         // fills that residual transparency without painting over the artwork.
-        canvas.drawColor(0xff090d19, PorterDuff.Mode.DST_OVER);
+        if (!canvas.isHardwareAccelerated()) canvas.drawColor(0xff090d19, PorterDuff.Mode.DST_OVER);
     }
 
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -218,13 +218,15 @@ public final class StartupLoadingView extends FrameLayout {
     }
 
     // The local view and the service overlay share Android's monotonic frame clock.
-    // Quantise that clock globally, never relative to attachment or to the previous
-    // callback. Overlapping windows therefore show the same reflection on each vsync.
+    // Run at the display cadence when accelerated. Limit CPU repaint work on
+    // software-only units, without rounding the phase during the handoff.
     void onAnimationFrame(long timeNanos) {
-        long frame = Math.floorDiv(timeNanos, DRAW_INTERVAL_NANOS);
-        if (destroyed || frame == lastFrame) return;
-        lastFrame = frame;
-        setAnimationPhase(Math.floorMod(frame, (long) CYCLE_FRAMES) / (float) CYCLE_FRAMES);
+        if (destroyed || timeNanos == lastFrame) return;
+        if (attached && !isHardwareAccelerated() && lastFrame != Long.MIN_VALUE
+                && Math.floorDiv(timeNanos, SOFTWARE_FRAME_NANOS)
+                == Math.floorDiv(lastFrame, SOFTWARE_FRAME_NANOS)) return;
+        lastFrame = timeNanos;
+        setAnimationPhase(Math.floorMod(timeNanos, CYCLE_NANOS) / (float) CYCLE_NANOS);
     }
 
     // Package-visible deterministic renderer/lifecycle hooks; not part of the app bridge.

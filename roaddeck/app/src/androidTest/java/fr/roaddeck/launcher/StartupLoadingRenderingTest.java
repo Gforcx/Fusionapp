@@ -23,6 +23,20 @@ import org.junit.runner.RunWith;
 /** Software renderer evidence only; window composition is checked by the split-screen test. */
 @RunWith(AndroidJUnit4.class)
 public final class StartupLoadingRenderingTest {
+    @Test public void switchingTaskIdsCannotBlinkOrIndefinitelyMaskAnUnrelatedWindow() {
+        SplitScreenService.StartupOwnerWait wait = new SplitScreenService.StartupOwnerWait();
+        SplitGeometry.Box full = new SplitGeometry.Box(0, 0, 1280, 720);
+        SplitGeometry.Box half = new SplitGeometry.Box(0, 24, 635, 672);
+        SplitGeometry.Box dialog = new SplitGeometry.Box(240, 160, 1040, 560);
+        assertTrue(wait.hold(full, 1280, 720, 1000));
+        assertTrue(wait.hold(half, 1280, 720, 1540));
+        assertFalse("A new task ID must not reset the deadline", wait.hold(full, 1280, 720, 2400));
+        wait.reset();
+        assertFalse("A centered dialog must be accessible immediately", wait.hold(dialog, 1280, 720, 2500));
+        wait.reset();
+        assertTrue("A new confirmed transition gets an independent deadline", wait.hold(half, 1280, 720, 3400));
+    }
+
     @Test public void curtainIsOpaqueAndCancelRemainsAccessibleAtThreeAspectRatios()
             throws Throwable {
         onMain(() -> {

@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>RoadDeck 0.5.5 — écran partagé</title><link rel="stylesheet" href="overlay.css"><link rel="stylesheet" href="weatherScene.css"></head><body class="unified-frame">
+<!doctype html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>RoadDeck 0.5.6 — écran partagé</title><link rel="stylesheet" href="overlay.css"><link rel="stylesheet" href="weatherScene.css"></head><body class="unified-frame">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8Z"/></symbol>
 <symbol id="pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></symbol>
@@ -31,10 +31,10 @@
     <svg class="chevron" aria-hidden="true"><use href="#arrow"/></svg>
 </button>
 <div id="musicDetails">
-<div class="tabs" role="tablist"><button id="musicTab" data-act="music" role="tab" aria-selected="true">♫ Musique</button><button id="radioTab" data-act="radio" role="tab" aria-selected="false">◉ Radio</button></div>
+<div class="tabs" role="tablist"><button id="musicTab" data-act="music" aria-haspopup="dialog" aria-controls="players" role="tab" aria-selected="true">♫ Musique <span class="caret" aria-hidden="true">⌄</span></button><button id="radioTab" data-act="radio" role="tab" aria-selected="false">◉ Radio</button></div>
 <button class="track" id="source" data-act="source" aria-label="Ouvrir le lecteur musical"><div class="art"><img id="cover" src="cover.webp" alt="Pochette"><span id="radioArt" hidden>◉</span></div><div class="track-info"><strong id="trackTitle">Votre musique</strong><span id="trackArtist">Lancez votre lecteur</span><small id="resumeStatus" role="status" hidden></small></div></button>
 <div class="controls"><button data-act="previous" aria-label="Précédent"><svg><use href="#prev"/></svg></button><button id="playButton" data-act="play" aria-label="Lecture"><svg><use href="#play"/></svg></button><button data-act="next" aria-label="Suivant"><svg><use href="#next"/></svg></button></div>
-<button type="button" class="progress" id="timeline" aria-label="Position de lecture" disabled><span id="progress"></span></button><div class="media-bottom"><small id="mediaStatus">—</small><button id="favoriteButton" data-act="favorite" aria-label="Ajouter la radio aux favoris" hidden>♡</button><button id="sources" data-act="source">Ouvrir à droite ›</button></div>
+<button type="button" class="progress" id="timeline" aria-label="Position de lecture" disabled><span id="progress"></span></button><div class="media-bottom"><small id="mediaStatus">—</small><button id="favoriteButton" data-act="favorite" aria-label="Ajouter la radio aux favoris" hidden>♡</button><button id="sources" data-act="source" hidden>Mes radios ›</button></div>
 </div>
 </section>
 <section id="gateCard" class="panel-card" aria-label="Portail et applications">
@@ -71,9 +71,17 @@
 </section>
 </div>
 <div class="media-bottom" id="panelFrameNotice" hidden><small id="panelFrameStatus" role="status" aria-live="polite"></small></div>
-<footer><button id="panelAssistant" data-act="assistant" hidden>Activer l’assistant</button><button id="hideButton" data-act="collapse">‹ Waze en grand</button><button id="systemBarsButton" data-act="systemBars" aria-label="Afficher les commandes Android pendant 8 secondes">Android</button><button id="settings" data-act="settings" aria-label="Réglages"><svg><use href="#gear"/></svg></button><button id="closeButton" data-act="stop" aria-label="Fermer les commandes et afficher Waze en grand">✕</button></footer>
+<footer><button id="panelAssistant" data-act="assistant" hidden>Activer l’assistant</button><button id="systemBarsButton" data-act="systemBars" aria-label="Afficher les commandes Android pendant 8 secondes">Android</button><button id="settings" data-act="settings" aria-label="Réglages"><svg><use href="#gear"/></svg></button><button id="closeButton" data-act="stop" aria-label="Fermer le panneau">✕</button></footer>
 </main>
 <div id="message" role="status" hidden></div>
 <section id="confirm" class="modal" role="dialog" aria-modal="true" aria-label="Confirmer la commande du portail" hidden><div><svg class="large"><use href="#gate"/></svg><h2>Ouvrir le portail ?</h2><p>Vérifiez que la zone de mouvement est libre.</p><button id="confirmGate" class="primary">Envoyer la commande</button><button id="cancelGate">Annuler</button></div></section>
+<section id="players" class="modal" role="dialog" aria-modal="true" aria-labelledby="playerHeading" hidden>
+    <div class="picker-shell">
+        <header><h2 id="playerHeading">Lecteurs de musique</h2><button id="closePlayers" aria-label="Fermer la liste des lecteurs">✕</button></header>
+        <div id="playerList"></div>
+        <p id="playerHint" role="status"></p>
+        <button id="otherPlayers">Autres applications</button>
+    </div>
+</section>
 <section id="stations" class="modal" role="dialog" aria-modal="true" aria-label="Radios favorites" hidden><div><h2>Mes radios</h2><div id="stationList"></div><button id="searchRadio">Chercher une autre radio</button><button id="closeStations">Retour</button></div></section>
 <script src="weatherScene.js"></script><script src="overlay.js"></script></body></html>

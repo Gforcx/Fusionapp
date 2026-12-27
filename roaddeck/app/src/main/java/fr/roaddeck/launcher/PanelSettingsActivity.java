@@ -12,8 +12,10 @@ public final class PanelSettingsActivity extends MainActivity {
         super.onCreate(savedState);
         final View decor=getWindow().getDecorView();
         final Runnable report=()->{
-            if(!isFinishing()&&!isDestroyed()&&decor.getWindowVisibility()==View.VISIBLE)
+            if(!isFinishing()&&!isDestroyed()&&decor.getWindowVisibility()==View.VISIBLE){
                 SplitScreenService.onAppInsets(this);
+                PanelInsets.reserve(findViewById(android.R.id.content),SplitScreenService.snapshot(this));
+            }
         };
         ViewGroup content=findViewById(android.R.id.content);
         // Keep MainActivity's hierarchy and any existing insets listener intact.

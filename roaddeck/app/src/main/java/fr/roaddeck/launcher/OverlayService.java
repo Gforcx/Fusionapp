@@ -191,7 +191,7 @@ public final class OverlayService extends Service {
             case "media":
                 String action=data.optString("action","toggle");
                 if("toggle".equals(action)&&RadioService.instance!=null)RadioService.instance.pause();
-                if(!music.control(action,0))notice("Lancez une lecture dans votre application musicale et autorisez les commandes dans les réglages.");
+                if(!music.control(action,0))notice(music.unavailableMessage());
                 pushState();break;
             case "radioControl":
                 if(RadioService.instance!=null){

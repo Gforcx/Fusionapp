@@ -20,6 +20,8 @@ public final class RadioService extends Service {
     private ExoPlayer player;
     private MediaSession session;
     private Config config;
+    private RadioArtwork artwork;
+    private RadioArtwork.Picture picture;
     private JSONObject station=new JSONObject();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private String status="Arrêtée",track="";
@@ -33,6 +35,7 @@ public final class RadioService extends Service {
         super.onCreate();instance=this;config=new Config(this);
         getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel(CHANNEL,"Lecture radio",NotificationManager.IMPORTANCE_LOW));
+        artwork=new RadioArtwork(getCacheDir(),image->{picture=image;updateNotification();});
         session=new MediaSession(this,"RoadDeckRadio");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay(){resume();}
@@ -59,9 +62,12 @@ public final class RadioService extends Service {
     private void play(JSONObject next) throws Exception {
         String url=Core.streamUrl(next.optString("url"));
         station=new JSONObject().put("name",next.optString("name","Radio Internet"))
-            .put("url",url).put("uuid",next.optString("uuid")).put("hls",next.optBoolean("hls")||url.toLowerCase(java.util.Locale.ROOT).contains(".m3u8"));
+            .put("url",url).put("favicon",RadioArtwork.icon(next.optString("favicon")))
+            .put("uuid",next.optString("uuid")).put("hls",next.optBoolean("hls")||url.toLowerCase(java.util.Locale.ROOT).contains(".m3u8"));
         config.lastStation(station);generation++;wanted=true;retries=0;track="";
         if(player!=null){player.release();player=null;}
+        picture=null;
+        artwork.station(station);
         boolean hls=station.optBoolean("hls");
         int[] durations=Core.bufferDurations(config.integer("radioBuffer",15),hls);initialBuffer=durations[2]/1000;
         DefaultLoadControl load=new DefaultLoadControl.Builder()
@@ -88,6 +94,7 @@ public final class RadioService extends Service {
         if(hls)item.setMimeType(MimeTypes.APPLICATION_M3U8).setLiveConfiguration(
             new MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(initialBuffer*1000L+5000).build());
         player.setMediaItem(item.build());
+        final Player current=player;
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
                 if(state==Player.STATE_BUFFERING)status="Préchargement";
@@ -100,11 +107,40 @@ public final class RadioService extends Service {
                 if(!ready){wanted=false;status="En pause";}
                 updateNotification();
             }
+            // Static file art (e.g. the initial ID3 header) may be published before timed packets.
+            private boolean timedTrack;
+            @Override public void onMediaMetadataChanged(androidx.media3.common.MediaMetadata metadata) {
+                if(player!=current || timedTrack)return;
+                artwork.song(metadata.artworkData,metadata.artworkUri==null?"":metadata.artworkUri.toString());
+            }
             @Override public void onMetadata(Metadata metadata) {
-                for(int i=0;i<metadata.length();i++)if(metadata.get(i) instanceof IcyInfo) {
-                    String title=((IcyInfo)metadata.get(i)).title;
-                    if(title!=null){track=title;updateNotification();}
+                if(player!=current)return;
+                // Parse fresh ICY/ID3/FLAC entries, not the cumulative previous song's metadata.
+                androidx.media3.common.MediaMetadata.Builder fields=new androidx.media3.common.MediaMetadata.Builder();
+                String link="";
+                for(int i=0;i<metadata.length();i++) {
+                    Metadata.Entry item=metadata.get(i);
+                    try {item.populateMediaMetadata(fields);}catch(RuntimeException ignored){}
+                    if(item instanceof IcyInfo) {
+                        IcyInfo info=(IcyInfo)item;
+                        if(info.title!=null)fields.setTitle(info.title);
+                        String candidate=RadioArtwork.icon(info.url);
+                        if(!candidate.isEmpty() && java.net.URI.create(candidate).getPath()
+                                .matches("(?i).*\\.(png|jpe?g|webp)$"))link=candidate;
+                    }
                 }
+                androidx.media3.common.MediaMetadata packet=fields.build();
+                if(packet.title!=null) {
+                    timedTrack=true;
+                    String title=packet.title.toString().trim();
+                    if(packet.artist!=null && packet.artist.length()>0)title=packet.artist+" · "+title;
+                    if(!track.equals(title)) {
+                        track=title;
+                        artwork.resetTrack();
+                        updateNotification();
+                    }
+                }
+                artwork.song(packet.artworkData,packet.artworkUri==null?link:packet.artworkUri.toString());
             }
             @Override public void onPlayerError(PlaybackException error) {
                 Throwable cause=error;
@@ -137,7 +173,7 @@ public final class RadioService extends Service {
         JSONObject j=new JSONObject(station.toString()).put("status",status).put("track",track)
             .put("playing",player!=null&&player.isPlaying()).put("loading",player!=null&&player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_BUFFERING)
             .put("wanted",wanted).put("initialBuffer",initialBuffer).put("buffered",player==null?0:Math.max(0,player.getTotalBufferedDuration()/1000));
-        return j;
+        return j.put("art",picture==null?"":picture.data);
     }
     private PendingIntent command(String action,int id) {
         return PendingIntent.getService(this,id,new Intent(this,RadioService.class).setAction(action),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
@@ -151,6 +187,7 @@ public final class RadioService extends Service {
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_play,playing?"Pause":"Lecture",command("toggle",1)).build())
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Arrêter",command("stop",2)).build())
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1));
+        if(picture!=null)b.setLargeIcon(picture.bitmap);
         return b.build();
     }
     private void updateNotification() {
@@ -158,13 +195,16 @@ public final class RadioService extends Service {
         boolean playing=player!=null&&player.isPlaying();
         int state=playing?PlaybackState.STATE_PLAYING:player!=null&&player.getPlaybackState()==Player.STATE_BUFFERING?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_PAUSED;
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP).setState(state,0,playing?1:0).build());
-        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,track.isEmpty()?station.optString("name","Radio"):track)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST,station.optString("name")).build());
+        MediaMetadata.Builder metadata=new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,track.isEmpty()?station.optString("name","Radio"):track)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST,station.optString("name"));
+        if(picture!=null)metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,picture.bitmap);
+        session.setMetadata(metadata.build());
         getSystemService(NotificationManager.class).notify(NOTIFICATION_ID,notification());
     }
     @Override public void onDestroy() {
         wanted=false;generation++;handler.removeCallbacksAndMessages(null);
         if(player!=null){player.release();player=null;}if(session!=null){session.release();session=null;}
+        artwork.close();picture=null;
         instance=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent){return null;}

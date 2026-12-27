@@ -26,58 +26,96 @@ final class NetworkSignalView extends View {
 
     void show(NetworkSignal next) {
         if (sample.level == next.level && sample.label.equals(next.label)) return;
-        sample = next;
+        sample = next;label=concise(next);
         invalidate();
     }
 
+    private PlaybackSpectrum output;
+    private final float[] values=new float[PlaybackSpectrum.BANDS],smooth=new float[PlaybackSpectrum.BANDS];
+    private long lastFrame;
+    private String label="Réseau";
+    private final Runnable playbackCheck=new Runnable(){
+        @Override public void run(){
+            if(!isAttachedToWindow())return;
+            boolean live=PlaybackSpectrum.playing()&&isShown()&&getWindowVisibility()==VISIBLE;
+            if(live&&PlaybackSpectrum.enabled(getContext())){
+                if(output==null)output=new PlaybackSpectrum(getContext());
+            }else stopCapture();
+            if(live)postInvalidateOnAnimation();
+            postDelayed(this,450);
+        }
+    };
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        lastFrame=0;post(playbackCheck);
+    }
+    @Override protected void onDetachedFromWindow(){
+        removeCallbacks(playbackCheck);stopCapture();
+        super.onDetachedFromWindow();
+    }
+    private void stopCapture(){if(output!=null){output.close();output=null;}}
+
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
-        if (width > 0) tint = new LinearGradient(0, 0, width, 0,
-                new int[]{0xffbb86ff, 0xff869fff, 0xff5fe2d4}, null, Shader.TileMode.CLAMP);
+        if (width > 0) tint = new LinearGradient(.28f*width, 0, .72f*width, 0,
+                new int[]{0xffa384ff,0xffd69df8,0xff98aaff,0xff68e4ed},null,Shader.TileMode.CLAMP);
     }
 
+    private static String concise(NetworkSignal sample){
+        if("unknown".equals(sample.type))return "Réseau ?";
+        if("offline".equals(sample.type))return "Hors ligne";
+        String[] parts=sample.label.split("   ·   ");
+        String level=(parts.length>1&&sample.level>=0)?parts[1]:parts[0];
+        return sample.validated?level:level+" !";
+    }
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float w = getWidth(), h = getHeight();
-        if (h < 2 || w < 32 * scale) return;
-        float unit = Math.min(scale, h / 18f);
-        float x = 8 * unit, y = h - 3 * unit;
-        float end = w - x;
-        boolean measured = sample.level >= 0;
-        boolean warn = "offline".equals(sample.type) || (measured && sample.level <= 25);
-        int accent = warn ? 0xffefac82 : measured ? 0xff9fc7f6 : 0xff929ebe;
-
-        ink.setStyle(Paint.Style.STROKE);
-        ink.setStrokeWidth(Math.max(1f, 2.4f * unit));
-        ink.setColor(0xff343b55);
-        canvas.drawLine(x, y, end, y, ink);
-        if (sample.level > 0) {
-            ink.setColor(accent);
-            if (!warn) ink.setShader(tint);
-            float filled = x + (end - x) * sample.level / 100f;
-            canvas.drawLine(x, y, filled, y, ink);
-            ink.setShader(null);
-            ink.setStyle(Paint.Style.FILL);
-            ink.setColor(warn ? 0xffffc496 : 0xffc7e4ff);
-            canvas.drawCircle(filled, y, 2f * unit, ink);
-        }
-        if (h < 15 * scale || w < 112 * scale) return;
-        float center = (h - 5f * unit) * .5f;
-        float size = Math.min(12f * scale, (h - 6f * unit) * .67f);
+        float w=getWidth(), h=getHeight();
+        if(h<2||w<32*scale)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        boolean playing=PlaybackSpectrum.playing();
+        boolean real=playing&&output!=null&&output.latest(values);
+        drawStrip(canvas,w,h,now,playing,real);
+    }
+    void drawStrip(Canvas canvas,float w,float h,long now,boolean playing,boolean real){
+        float unit=Math.min(scale,h/18f), center=h*.5f;
+        float size=Math.max(1f,Math.min(12f*unit,h*.61f));
         ink.setTextSize(size);
-        float max = Math.min(w - 40 * scale, 238 * scale);
-        float width = ink.measureText(sample.label);
-        if (width > max) {
-            size *= max / width;
-            ink.setTextSize(size);
-            width = ink.measureText(sample.label);
+        boolean warn="offline".equals(sample.type)||!sample.validated||(sample.level>=0&&sample.level<=25);
+        float width=ink.measureText(label);
+        boolean text=w>=310*unit;
+        float left=w-10*unit-(text?width:0)-1.65f*size;
+        float radius=Math.min(Math.min(.233f*w,278*unit),left-w/2-12*unit);
+        if(radius>20*unit){
+            float pitch=radius/values.length;
+            float dt=lastFrame==0?32f:Math.max(1f,Math.min(85f,now-lastFrame));
+            lastFrame=now;
+            float attack=1-(float)Math.exp(-dt/45f),release=1-(float)Math.exp(-dt/165f);
+            boolean settling=false;
+            ink.setShader(tint);ink.setStyle(Paint.Style.STROKE);
+            ink.setStrokeWidth(Math.max(1,Math.min(3.2f*unit,pitch*.58f)));
+            double t=now*.001;
+            for(int i=0;i<values.length;i++){
+                float envelope=1f-.62f*i/values.length;
+                // When no bins are available, use an ambient playing/paused indicator only.
+                float target=!playing?0:real?values[i]:(float)(.37+.20*Math.sin(t*4.6-.41*i)+.14*Math.sin(t*6.8+.65*i));
+                smooth[i]+=(target-smooth[i])*(target>smooth[i]?attack:release);
+                if(smooth[i]>.014f)settling=true;
+                float level=Math.max(0,Math.min(1,smooth[i]))*envelope;
+                ink.setAlpha(Math.min(255,(int)(76+level*370)));
+                float half=Math.max(.2f,(h*.42f-ink.getStrokeWidth()/2)*level);
+                float x=(i+.5f)*pitch;
+                canvas.drawLine(w/2+x,center-half,w/2+x,center+half,ink);
+                canvas.drawLine(w/2-x,center-half,w/2-x,center+half,ink);
+            }
+            ink.setShader(null);ink.setAlpha(255);
+            if((settling||playing)&&isAttachedToWindow())postInvalidateOnAnimation();
         }
-        float start = (w - width - 1.65f * size) / 2f;
-        icon(canvas, start + size * .55f, center, size, accent);
-        ink.setStyle(Paint.Style.FILL);
-        ink.setColor(warn ? 0xfff0be9b : 0xffc4cce1);
-        canvas.drawText(sample.label, start + 1.65f * size,
-                center - .5f * (ink.ascent() + ink.descent()), ink);
+        icon(canvas,left+.55f*size,center,size,warn?0xffffba85:0xff9ecafa);
+        if(text){
+            ink.setStyle(Paint.Style.FILL);ink.setColor(warn?0xffefb892:0xffd5ddf3);
+            canvas.drawText(label,w-10*unit-width,center-.5f*(ink.ascent()+ink.descent()),ink);
+        }
     }
 
     private void icon(Canvas canvas, float x, float y, float s, int color) {

@@ -66,8 +66,10 @@ public final class SidePanelActivity extends Activity {
     private void installInsetsReporting(){
         final View decor=getWindow().getDecorView();
         final Runnable report=()->{
-            if(!isFinishing()&&!isDestroyed()&&decor.getWindowVisibility()==View.VISIBLE)
+            if(!isFinishing()&&!isDestroyed()&&decor.getWindowVisibility()==View.VISIBLE){
                 SplitScreenService.onAppInsets(this);
+                PanelInsets.reserve(root,SplitScreenService.snapshot(this));
+            }
         };
         // A zero-size child observes dispatch before the WebView. It neither
         // replaces a parent's listener nor consumes or modifies any insets.
@@ -96,7 +98,7 @@ public final class SidePanelActivity extends Activity {
         if(ready){emit("wazeState",SplitScreenService.snapshot(this));reportPanelDrawReady();}
     }
     @Override protected void onStop(){
-        visible=false;apps.cancel();main.removeCallbacks(tick);cancelGateConfirmation();
+        visible=false;PlaybackSpectrum.report(false);apps.cancel();main.removeCallbacks(tick);cancelGateConfirmation();
         panelVisualSequence++;SplitScreenService.onPanelReady(false);
         if(!openingSettings&&!isChangingConfigurations())SplitScreenService.onPanelState(false,isInMultiWindowMode());
         super.onStop();
@@ -143,6 +145,12 @@ public final class SidePanelActivity extends Activity {
             case "radioDirectory":openSettings("radioDirectory");break;
             case "setHiddenApps":config.saveHiddenApps(data.getJSONArray("items"));break;
             case "appDrawer":apps.request(this,io,data.optInt("request"),this::emit);break;
+            case "musicPlayers":apps.players(this,io,data.optInt("request"),this::emit,data.optBoolean("all"));break;
+            case "selectPlayer":
+                if(!visible||isFinishing()||isDestroyed())break;
+                try{AppCatalogue.selectPlayer(this,config,music,data.optString("package"));}
+                finally{pushInitial();pushState();}
+                break;
             case "openApp":
                 String pkg=data.optString("package");
                 if("com.waze".equals(pkg)){notice("Waze est déjà à gauche.");break;}
@@ -155,7 +163,8 @@ public final class SidePanelActivity extends Activity {
             case "media":
                 String action=data.optString("action","toggle");
                 if("toggle".equals(action)&&RadioService.instance!=null)RadioService.instance.pause();
-                if(!music.control(action,data.optLong("position")))notice("Lancez une lecture dans votre application musicale et autorisez les commandes dans les réglages.");
+                if(!music.control(action,data.optLong("position"))&&(!"toggle".equals(action)||!music.requestPlay(this)))
+                    notice(music.unavailableMessage());
                 pushState();break;
             case "radioControl":MusicController.cancelStartupResume();
                 if(RadioService.instance!=null){
@@ -187,7 +196,7 @@ public final class SidePanelActivity extends Activity {
         });
     }
     private void pushInitial(){
-        emit("settings",obj("hiddenApps",config.hiddenApps(),"musicName",config.string("musicName","Spotify"),"radioBuffer",config.integer("radioBuffer",15),
+        emit("settings",obj("hiddenApps",config.hiddenApps(),"musicPackage",config.string("musicPackage","com.spotify.music"),"musicName",config.string("musicName","Spotify"),"radioBuffer",config.integer("radioBuffer",15),
             "navigationMode","split","splitFrame",config.bool("splitFrame",true),"weatherCity",config.string("weatherCity","")));
         emit("favorites",config.favorites());emit("weather",config.weather());
     }
@@ -195,7 +204,9 @@ public final class SidePanelActivity extends Activity {
         if(!ready||destroyed||!visible)return;
         try{
             JSONObject radio=RadioService.instance==null?config.lastStation().put("playing",false).put("wanted",false).put("status","Arrêtée").put("buffered",0):RadioService.instance.snapshot();
-            JSONObject state=obj("music",music.snapshot(),"radio",radio);String serial=state.toString();
+            JSONObject state=obj("music",music.snapshot(),"radio",radio);
+            PlaybackSpectrum.report(radio.optBoolean("playing")||state.getJSONObject("music").optBoolean("playing"));
+            String serial=state.toString();
             if(!lastSnapshot.equals(serial)){lastSnapshot=serial;emit("state",state);}
             if(!musicRendered&&state.getJSONObject("music").optBoolean("playing")){
                 musicRendered=true;
@@ -207,7 +218,9 @@ public final class SidePanelActivity extends Activity {
                     });
                 });
             }
-            JSONObject frame=SplitScreenService.snapshot(this);String frameSerial=frame.toString();
+            JSONObject frame=SplitScreenService.snapshot(this);
+            PanelInsets.reserve(root,frame);
+            String frameSerial=frame.toString();
             if(!lastFrameSnapshot.equals(frameSerial)){lastFrameSnapshot=frameSerial;emit("wazeState",frame);}
         }catch(Exception error){emit("error",obj("message",message(error)));}
     }

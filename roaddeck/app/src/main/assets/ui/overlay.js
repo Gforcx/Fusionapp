@@ -17,7 +17,7 @@
         if(window.Native&&typeof window.Native.post==='function')window.Native.post(JSON.stringify({type,data}));
     };
     if(cockpit){
-        $('hideButton').hidden=true;$('closeButton').hidden=true;
+        $('closeButton').hidden=true;
         $('panelAssistant').hidden=false;setText('panelAssistant','Réglages Waze');
         $('systemBarsButton').setAttribute('aria-label','Réglages Android');
     }
@@ -28,23 +28,24 @@
     function render(){
         const radio=state.tab==='radio',m=radio?state.radio:state.music;
         $('musicTab').setAttribute('aria-selected',String(!radio));$('radioTab').setAttribute('aria-selected',String(radio));
-        $('radioArt').hidden=!radio;
+        $('sources').hidden=!radio;
         $('source').setAttribute('aria-label',radio?'Choisir une station':'Ouvrir le lecteur musical');
-        setText('sources',radio?'Mes radios ›':cockpit?'Ouvrir le lecteur ›':'Ouvrir à droite ›');
         $('timeline').disabled=radio||!m.seekable||!m.duration;
         const favorite=radio&&m.url&&state.favorites.some(f=>f.url===m.url);
         $('favoriteButton').hidden=!radio||!m.url;
         $('favoriteButton').setAttribute('aria-label',favorite?'Retirer la radio des favoris':'Ajouter la radio aux favoris');
         setText('favoriteButton',favorite?'♥':'♡');
-        const hasArt=!radio&&m.active===true&&typeof m.art==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(m.art);
+        const hasArt=(radio?!!m.url:m.active===true)&&typeof m.art==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(m.art);
         const cover=hasArt?m.art:'cover.webp';
+        $('radioArt').hidden=!radio||hasArt;
+        $('cover').alt=radio?'Visuel de la radio':'Pochette';
         // Never keep a previous track's image across a radio/app change.
         for(const target of [$('cover'),$('albumBackdrop'),$('summaryCover')]){
             if(target.getAttribute('src')!==cover)target.setAttribute('src',cover);
         }
         $('mediaCard').classList.toggle('has-art',hasArt);
         $('mediaCard').classList.toggle('radio-mode',radio);
-        $('mediaCard').classList.toggle('playing',!radio&&!!m.active&&m.playing===true);
+        $('mediaCard').classList.toggle('playing',(radio?hasArt:!!m.active)&&m.playing===true);
         $('trackTitle').textContent=radio?m.name||'Choisir une radio':m.active?m.title||'Votre musique':`Ouvrir ${m.app||state.settings.musicName||'le lecteur'}`;
         $('trackArtist').textContent=radio?m.track||m.status||'Radio Internet':m.active?m.artist||m.app||'':m.authorized===false?'Autoriser les commandes dans Réglages':'Votre application musicale';
         const resume=!radio&&!m.playing&&typeof m.resumeStatus==='string'?m.resumeStatus.trim():'';
@@ -54,18 +55,21 @@
         $('mediaCard').classList.toggle('has-resume',!!resume);
         setText('summaryTitle',$('trackTitle').textContent);
         setText('summaryArtist',$('trackArtist').textContent);
-        $('summaryCover').hidden=radio;$('summaryRadio').hidden=!radio;
+        $('summaryCover').hidden=radio&&!hasArt;$('summaryRadio').hidden=!radio||hasArt;
         const playing=radio?m.wanted||m.playing:m.playing;
         $('playButton').querySelector('use').setAttribute('href',playing?'#pause':'#play');$('playButton').setAttribute('aria-label',playing?'Pause':'Lecture');
         const buffer=Math.max(0,Number(m.buffered)||0),total=Number(m.initialBuffer)||state.settings.radioBuffer;
         const fraction=radio?buffer/total:m.duration>0?(m.position||0)/m.duration:0;
         $('progress').style.width=`${Math.max(0,Math.min(1,fraction||0))*100}%`;
-        $('mediaStatus').textContent=radio?m.url?(m.loading?`Tampon ${buffer} / ${total} s`:`Réserve ${buffer} s`):'Internet':m.duration>0?`${duration(m.position)} / ${duration(m.duration)}`:'Session Android';
+        $('mediaStatus').textContent=radio?m.url?(m.loading?`Tampon ${buffer} / ${total} s`:`Réserve ${buffer} s`):'Internet':m.duration>0?`${duration(m.position)} / ${duration(m.duration)}`:m.app||state.settings.musicName||'Musique';
     }
     for(const target of [$('cover'),$('albumBackdrop'),$('summaryCover')])target.addEventListener('error',()=>{
         if(target.getAttribute('src')==='cover.webp')return;
         target.setAttribute('src','cover.webp');
         $('mediaCard').classList.toggle('has-art',false);
+        if(state.tab==='radio'){
+            $('radioArt').hidden=false;$('summaryRadio').hidden=false;$('summaryCover').hidden=true;
+        }
     });
     function condition(w){
         const code=w.code;
@@ -205,10 +209,55 @@
     }
     $('closeDrawer').addEventListener('click',dismissDrawer);
     $('appSearch').addEventListener('input',()=>{filterApps();$('appGrid').scrollTop=0;});
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')dismissDrawer();});
+    let playerRequest=0,allPlayers=false,playerDone=false;
+    const playerPackages=new Set();
+    function closePlayers(){
+        if($('players').hidden)return false;
+        playerRequest++;$('players').hidden=true;playerPackages.clear();replaceContents($('playerList'));
+        return true;
+    }
+    function players(all=false){
+        allPlayers=all;playerDone=false;playerPackages.clear();
+        $('players').hidden=false;replaceContents($('playerList'));$('playerList').scrollTop=0;
+        setText('playerHeading',all?'Autres applications':'Lecteurs de musique');
+        setText('otherPlayers',all?'Lecteurs détectés':'Autres applications');
+        setText('playerHint','Recherche sur cet appareil…');
+        send('musicPlayers',{request:++playerRequest,all});
+    }
+    function appendPlayers(data){
+        if($('players').hidden||data.request!==playerRequest||playerDone)return;
+        if(data.reset){playerPackages.clear();replaceContents($('playerList'));}
+        const selected=data.selected||state.music.package||state.settings.musicPackage;
+        for(const item of Array.isArray(data.items)?data.items:[]){
+            const pkg=item&&item.package;
+            if(typeof pkg!=='string'||!pkg||pkg==='com.waze'||playerPackages.has(pkg))continue;
+            playerPackages.add(pkg);
+            const el=document.createElement('button'),label=document.createElement('span'),req=playerRequest;
+            el.type='button';el.dataset.package=pkg;
+            el.setAttribute('aria-pressed',String(pkg===selected));
+            label.textContent=String(item.name||pkg);
+            if(typeof item.icon==='string'&&/^data:image\/png;base64,/.test(item.icon)){
+                const icon=document.createElement('img');icon.alt='';icon.src=item.icon;el.appendChild(icon);
+            }else{
+                const fallback=document.createElement('strong');fallback.textContent=label.textContent.slice(0,1);el.appendChild(fallback);
+            }
+            el.appendChild(label);
+            if(pkg===selected){const tick=document.createElement('b');tick.textContent='✓';el.appendChild(tick);}
+            el.addEventListener('click',()=>{
+                if(req!==playerRequest||!closePlayers())return;
+                state.touched=true;send('selectPlayer',{package:pkg});
+            });
+            $('playerList').appendChild(el);
+        }
+        playerDone=!!data.done;
+        setText('playerHint',data.error||(playerPackages.size?'':playerDone?'Aucun lecteur détecté. Essayez les autres applications.':'Recherche sur cet appareil…'));
+    }
+    $('closePlayers').addEventListener('click',closePlayers);
+    $('otherPlayers').addEventListener('click',()=>players(!allPlayers));
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!closePlayers())dismissDrawer();});
     const actions={
         expandWeather:()=>expand('weather'),expandMusic:()=>expand('music'),expandGate:()=>expand('gate'),
-        drawer:openDrawer,music:()=>tab('music'),radio:()=>tab('radio'),
+        drawer:openDrawer,music:()=>state.tab==='music'?players():tab('music'),radio:()=>tab('radio'),
         source:()=>state.tab==='radio'?stations():send('openMusic'),
         previous:()=>send(state.tab==='radio'?'radioStep':'media',state.tab==='radio'?{direction:-1}:{action:'previous'}),
         next:()=>send(state.tab==='radio'?'radioStep':'media',state.tab==='radio'?{direction:1}:{action:'next'}),
@@ -217,8 +266,10 @@
         gateSettings:()=>send('settings',{page:'gate'}),weather:()=>send('settings',{page:'weather'}),
         settings:()=>send('settings',{page:cockpit?'general':'waze'}),
         assistant:()=>state.needsSetup?send('wazeSetup'):send('settings',{page:'waze'}),
-        favorite:()=>{if(state.tab==='radio'&&state.radio.url)send('favorite',state.radio);},
-        collapse:()=>{cancelConfirm(false);$('stations').hidden=true;send('collapse');},
+        favorite:()=>{
+            const r=state.radio;
+            if(state.tab==='radio'&&r.url)send('favorite',{url:r.url,name:r.name,uuid:r.uuid,hls:r.hls,favicon:r.favicon});
+        },
         systemBars:()=>send(cockpit?'androidSettings':'systemBars'),stop:()=>send('stop')
     };
     document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&actions[b.dataset.act]){e.preventDefault();actions[b.dataset.act]();}});
@@ -234,6 +285,7 @@
     $('closeStations').addEventListener('click',()=>$('stations').hidden=true);
     $('searchRadio').addEventListener('click',()=>{$('stations').hidden=true;send('settings',{page:'radioDirectory'});});
     window.RoadDeckOverlay={dismissDrawer,openDrawer,dismissModal:()=>{
+        if(closePlayers())return true;
         if(!$('stations').hidden){$('stations').hidden=true;return true;}
         if(!$('confirm').hidden){cancelConfirm();return true;}
         return false;
@@ -241,6 +293,7 @@
         const d=message.data||{};
         switch(message.type){
             case 'settings':Object.assign(state.settings,d);restoreHidden(d.hiddenApps);document.body.classList.toggle('unified-frame',state.settings.splitFrame!==false);render();weather();break;
+            case 'musicPlayers':appendPlayers(d);break;
             case 'appDrawer':appendApps(d);break;
             case 'showRadio':tab('radio');break;
             case 'wazeState':

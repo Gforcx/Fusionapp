@@ -132,7 +132,8 @@ final class Config {
         if (!removed) {
             if (next.length() >= 100) throw new IllegalArgumentException("100 favoris maximum");
             next.put(new JSONObject().put("name", station.optString("name", "Radio")).put("url", url)
-                .put("uuid", station.optString("uuid")).put("hls", station.optBoolean("hls")));
+                .put("uuid", station.optString("uuid")).put("hls", station.optBoolean("hls"))
+                .put("favicon", RadioArtwork.icon(station.optString("favicon"))));
         }
         prefs.edit().putString("favorites", next.toString()).apply();
     }

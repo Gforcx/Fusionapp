@@ -129,6 +129,20 @@ public final class MusicStartupAndroidTest {
         assertEquals(PLAYER,device.getCurrentPackageName());
         evidence("music-cold.json",result,"explicit-media-play-no-session");
     }
+    @Test public void coldReceiverMayPublishOnlyAPausedSession() throws Exception {
+        config.save(new JSONObject().put("musicPackage",PLAYER).put("musicName","Lecteur de test"));
+        assertTrue(music.authorized());
+        assertFalse("Initially no session",music.snapshot().getBoolean("active"));
+        assertFalse("No misleading permission prompt",music.unavailableMessage().contains("notifications"));
+        fixture("INITIALIZE_PAUSED");
+        instrumentation.runOnMainSync(()->startup.start(music));
+        await("receiver initialized a paused queue then its session received PLAY",()->
+                startup.playbackConfirmed() && !startup.waitingForPlayback() && isPlayingOnce(music.snapshot()));
+        SystemClock.sleep(900);
+        JSONObject result=music.snapshot();
+        assertTrue("Exactly one transport PLAY despite polling",isPlayingOnce(result));
+        evidence("music-cold-paused.json",result,"cold-receiver-then-paused-queue");
+    }
     private void fixture(String action) throws Exception {
         String result=device.executeShellCommand("am broadcast --user "+user+" -n "+PLAYER
                 +"/.SilentPlayer -a "+PLAYER+"."+action);

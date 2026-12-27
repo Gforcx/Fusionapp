@@ -12,13 +12,16 @@ import android.view.KeyEvent;
 public final class SilentPlayer extends BroadcastReceiver {
     private static MediaSession session;
     private static int plays;
-    private static boolean uriOnly,buffering;
+    private static boolean uriOnly,buffering,initializePaused;
     private static final String PREFIX="fr.roaddeck.playerfixture.";
     @Override public void onReceive(Context context,Intent intent) {
         String action=intent.getAction();
         if((PREFIX+"RESET").equals(action)) {
             if(session!=null)session.release();
-            session=null;plays=0;buffering=false;return;
+            session=null;plays=0;buffering=initializePaused=false;return;
+        }
+        if((PREFIX+"INITIALIZE_PAUSED").equals(action)) {
+            initializePaused=true;return;
         }
         boolean play=Intent.ACTION_MEDIA_BUTTON.equals(action);
         if(play) {
@@ -35,6 +38,10 @@ public final class SilentPlayer extends BroadcastReceiver {
             session.setActive(true);
         }
         buffering=(PREFIX+"BUFFERING").equals(action);
+        if(play && initializePaused){
+            // A cold player can accept a media button but only expose an idle queue.
+            initializePaused=false;update(false);return;
+        }
         if(play)plays++;
         update(play || (PREFIX+"PLAYING").equals(action));
     }
