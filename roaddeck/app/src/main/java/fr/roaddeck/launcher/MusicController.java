@@ -118,7 +118,7 @@ final class MusicController {
     }
     static MediaController preferred(List<MediaController> sessions,String pkg) {
         MediaController first=null;
-        for(MediaController c:sessions()) {
+        for(MediaController c:sessions) {
             if(!pkg.equals(c.getPackageName()))continue;
             PlaybackState state=c.getPlaybackState();
             if(state!=null && state.getState()==PlaybackState.STATE_PLAYING)return c;
