@@ -91,7 +91,7 @@ public final class SplitScreenService extends AccessibilityService {
     private WindowManager windowManager;
     private SplitFrameView seam;
     private SplitGeometry.Box seamBounds;
-    private boolean frameEnabled = true, seamFramed, decorationAuthoritative;
+    private boolean frameEnabled = true, seamFramed, decorationAuthoritative, seamStaged;
     private boolean seamHasUnobscuredGap;
     private int seamWindowId = -1, decorationSignature, failedFrameSignature;
     private boolean framePlacementFailed;
@@ -821,9 +821,9 @@ public final class SplitScreenService extends AccessibilityService {
         if (phase == Phase.RUNNING) {
             long now = SystemClock.uptimeMillis();
             if (startupReadyDeadline == 0) startupReadyDeadline = now + 15000;
-            boolean frameSettled = !frameEnabled || frameVisible() || framePlacementFailed || latest.decorationObstructed;
+            boolean frameSettled = !frameEnabled || framePrepared() || framePlacementFailed || latest.decorationObstructed;
             boolean barsSettled = !coverSystemBars || latest.barExclusions.isEmpty() || systemBarMask==null
-                    || systemBarMask.visible() || now>=startupReadyDeadline-10500;
+                    || systemBarMask.prepared() || now>=startupReadyDeadline-10500;
             boolean awaitAudio=MusicController.startupPending();
             if(!awaitAudio && MusicController.startupPlaying() && !musicFrameRendered){
                 if(musicConfirmedAt==0)musicConfirmedAt=now;
@@ -847,6 +847,15 @@ public final class SplitScreenService extends AccessibilityService {
                 }
                 if (elapsed >= STARTUP_STABLE_MS) {
                     lastStartupStableMs = elapsed;
+                    // The newly added overlay must never draw a vertical line across the logo.
+                    if(seamStaged && seam!=null && seam.isAttachedToWindow()){
+                        try{
+                            WindowManager.LayoutParams params=(WindowManager.LayoutParams)seam.getLayoutParams();
+                            params.alpha=1f;
+                            windowManager.updateViewLayout(seam,params);
+                            seamStaged=false;
+                        }catch(RuntimeException refused){removeSeam();}
+                    }
                     removeStartup();
                     updateBars(latest);
                     return;
@@ -903,7 +912,7 @@ public final class SplitScreenService extends AccessibilityService {
                 && !observation.decorationObstructed && !observation.inputMethodVisible && !observation.keyguardLocked
                 && (observation.wazeFocused || observation.panelFocused)
                 && SystemClock.uptimeMillis() >= barsRevealedUntil;
-        systemBarMask.update(observation.barExclusions, allowed);
+        systemBarMask.update(observation.barExclusions, allowed, startupVisible());
     }
 
     private void startClose() {
@@ -1655,6 +1664,8 @@ public final class SplitScreenService extends AccessibilityService {
             params.x = bounds.left;
             params.y = bounds.top;
             params.windowAnimations = 0;
+            seamStaged=startupVisible();
+            if(seamStaged)params.alpha=0f;
             params.setTitle(framed ? "RoadDeck habillage commun" : "RoadDeck raccord du panneau");
             seamBounds = bounds;
             if (framed) lastRequestedFrameBounds = bounds;
@@ -1743,6 +1754,7 @@ public final class SplitScreenService extends AccessibilityService {
         seamBounds = null;
         seamWindowId = -1;
         seamFramed = false;
+        seamStaged = false;
         seamHasUnobscuredGap = false;
     }
 
@@ -1777,7 +1789,7 @@ public final class SplitScreenService extends AccessibilityService {
                     .put("ownerQueryCount", rootQueryCount).put("lastRootDurationMs", lastRootMs)
                     .put("maximumRootDurationMs", maximumRootMs).put("lastToggleDurationMs", lastToggleMs)
                     .put("dividerCovered", seam != null && seamHasUnobscuredGap && seam.isAttachedToWindow()
-                            && seam.getAlpha() > 0.99f && seam.hasDrawnGeometry() && seam.gapPaintedPixels() > 0)
+                            && !seamStaged && seam.getAlpha() > 0.99f && seam.hasDrawnGeometry() && seam.gapPaintedPixels() > 0)
                     .put("frameEnabled", frameEnabled)
                     .put("frameVisible", frameVisible())
                     .put("frameGeometryAuthoritative", decorationAuthoritative)
@@ -1831,6 +1843,9 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     private boolean frameVisible() {
+        return !seamStaged && framePrepared();
+    }
+    private boolean framePrepared() {
         return active && phase == Phase.RUNNING && seam != null && seamFramed
                 && decorationAuthoritative && seam.isAttachedToWindow()
                 && seam.getAlpha() > 0.99f && seam.hasDrawnGeometry() && seam.navigationPaintedPixels() > 0;

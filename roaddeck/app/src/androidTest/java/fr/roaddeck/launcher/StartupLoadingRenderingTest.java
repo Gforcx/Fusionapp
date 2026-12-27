@@ -112,11 +112,58 @@ public final class StartupLoadingRenderingTest {
         });
     }
 
+    @Test public void activityAndServiceShareTheBowtieReflectionAtHandoff() throws Throwable {
+        onMain(() -> {
+            Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+            float density = context.getResources().getDisplayMetrics().density;
+            int width = Math.round(640 * density), height = Math.round(360 * density);
+            StartupLoadingView local = new StartupLoadingView(context, null);
+            local.onAnimationFrame(8_800_000_000L);
+            Bitmap initial = drawFrame(local, width, height);
+            // The replacement did not exist when the first callback arrived.
+            StartupLoadingView service = new StartupLoadingView(context, null);
+            long handoff = 11_060_000_000L;
+            local.onAnimationFrame(handoff);
+            service.onAnimationFrame(handoff);
+            Bitmap outgoing = drawFrame(local, width, height);
+            Bitmap incoming = drawFrame(service, width, height);
+            try {
+                assertFalse("Light should travel across the emblem", initial.sameAs(outgoing));
+                assertTrue("The overlay must continue at exactly the same phase",
+                        outgoing.sameAs(incoming));
+                int gold = 0, reflected = 0;
+                for (int y = 0; y < height / 2; y++) {
+                    for (int x = width / 4; x < 3 * width / 4; x++) {
+                        int color = initial.getPixel(x, y);
+                        if (Color.red(color) > 160 && Color.green(color) > 75
+                                && Color.red(color) > Color.blue(color) + 100) {
+                            gold++;
+                            if (color != incoming.getPixel(x, y)) reflected++;
+                        }
+                    }
+                }
+                assertTrue("The gold face must remain visible", gold > 100);
+                assertTrue("The moving highlight must reach the gold insert", reflected > 50);
+                save("bitmap-startup-handoff.png", incoming);
+            } finally {
+                local.destroy();
+                service.destroy();
+                initial.recycle();
+                outgoing.recycle();
+                incoming.recycle();
+            }
+        });
+    }
+
     private static Bitmap render(StartupLoadingView view, int width, int height, float phase) {
+        view.setAnimationPhaseForTesting(phase);
+        return drawFrame(view, width, height);
+    }
+
+    private static Bitmap drawFrame(StartupLoadingView view, int width, int height) {
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         view.layout(0, 0, width, height);
-        view.setAnimationPhaseForTesting(phase);
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         bitmap.eraseColor(Color.TRANSPARENT);
         view.draw(new Canvas(bitmap));

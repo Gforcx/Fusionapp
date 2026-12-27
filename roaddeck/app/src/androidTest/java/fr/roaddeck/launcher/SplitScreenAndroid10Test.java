@@ -779,7 +779,7 @@ public final class SplitScreenAndroid10Test {
     private void captureStartup(String stem) throws Exception {
         File screenshot = new File(evidenceDirectory(), stem + ".png");
         AtomicReference<JSONObject> captured = new AtomicReference<>();
-        await("full startup curtain composed on screen", 5000, () -> {
+        await("full startup curtain composed on screen", 16000, () -> {
             JSONObject nativeState = snapshot();
             if (!nativeState.optBoolean("startupVisible")) return false;
             if (!device.takeScreenshot(screenshot)) return false;

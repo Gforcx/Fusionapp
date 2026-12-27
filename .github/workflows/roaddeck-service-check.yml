@@ -68,7 +68,7 @@ jobs:
           api = int(os.environ['ROADDECK_API'])
           host_cores = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else (os.cpu_count() or 1)
           guest_cores = 4 if host_cores >= 4 else 2
-          ram_mib = 2048
+          ram_mib = 3072 if available_mib >= 6144 else 2048
           if api == 36:
               if available_mib >= 6144:
                   ram_mib = 4096

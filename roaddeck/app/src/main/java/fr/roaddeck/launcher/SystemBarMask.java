@@ -42,7 +42,7 @@ final class SystemBarMask {
     private final Set<Integer> ownWindowIds = new HashSet<>();
     private List<SplitGeometry.Box> requested = Collections.emptyList();
     private List<SplitGeometry.Box> failedBounds;
-    private boolean allowed, placementConfirmed, changing, destroyed;
+    private boolean allowed, placementConfirmed, changing, destroyed, staged;
     private String error = "";
     private int screenWidth;
     private NetworkSignalView signalView;
@@ -62,7 +62,8 @@ final class SystemBarMask {
     }
 
     /** Reuses existing windows when their requested rectangles have not changed. */
-    void update(List<SplitGeometry.Box> measuredBars, boolean allowed) {
+    void update(List<SplitGeometry.Box> measuredBars, boolean allowed, boolean staged) {
+        this.staged=staged;
         if (destroyed) return;
         if (!allowed || measuredBars == null || measuredBars.isEmpty()) {
             hide();
@@ -115,6 +116,7 @@ final class SystemBarMask {
                 // PixelFormat.OPAQUE may make transparent view pixels opaque at
                 // composition time. Hide the entire Surface, not only the View.
                 params.alpha = 0f;
+                params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                 params.windowAnimations = 0;
                 params.setTitle("RoadDeck barre Android masquée");
                 if (Build.VERSION.SDK_INT >= 28)
@@ -168,6 +170,10 @@ final class SystemBarMask {
         // local views, without asking AccessibilityService for any window root.
         for (Part part : parts) captureWindowId(part);
         return ownWindowIds.contains(windowId);
+    }
+
+    boolean prepared() {
+        return !destroyed&&allowed&&placementConfirmed&&!parts.isEmpty();
     }
 
     boolean visible() {
@@ -249,12 +255,16 @@ final class SystemBarMask {
             }
             return;
         }
-        if (!placementConfirmed) {
+        // Layout while the full-screen startup is still covering both apps.
+        // Keep a transparent surface non-touchable until the actual reveal.
+        if (!placementConfirmed || parts.get(0).params.alpha!=(staged?0f:1f)) {
             placementConfirmed = true;
             try {
                 for (Part part : parts) {
                     part.view.setAlpha(1f);
-                    part.params.alpha = 1f;
+                    part.params.alpha = staged?0f:1f;
+                    if(staged)part.params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                    else part.params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                     windowManager.updateViewLayout(part.view, part.params);
                 }
             } catch (RuntimeException failure) {
@@ -281,7 +291,7 @@ final class SystemBarMask {
             main.post(() -> {
                 reading = false;
                 if (destroyed) return;
-                if (signalView == null || !visible()) {
+                if (signalView == null || !prepared()) {
                     nextSample = 0;
                     return;
                 }

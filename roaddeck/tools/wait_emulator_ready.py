@@ -11,7 +11,7 @@ import time
 
 
 CPU_FIELDS = ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")
-MAX_WAIT_SECONDS = 60.0
+MAX_WAIT_SECONDS = 180.0
 READ_TIMEOUT_SECONDS = 4.0
 SAMPLE_INTERVAL_SECONDS = 1.0
 MAX_BUSY_PERCENT = 85.0
@@ -134,7 +134,7 @@ def wait_for_cpu_headroom(output):
             evidence["reason"] = (
                 "Guest CPU counters were unavailable or invalid; preparation cannot be verified"
                 if valid_deltas == 0 else
-                "Guest CPU did not provide three consecutive deltas below 85 percent within 60 seconds"
+                "Guest CPU did not provide three consecutive deltas below 85 percent within 180 seconds"
             )
     except KeyboardInterrupt:
         evidence.update({"status": "failed", "reason": "Emulator preparation was interrupted"})

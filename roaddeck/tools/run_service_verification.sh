@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:?API level required}" in
   29)
+    python3 tools/wait_emulator_ready.py --output ci-evidence/emulator-ready.json
     bash tools/run_emulator_test.sh
     ;;
   36)
