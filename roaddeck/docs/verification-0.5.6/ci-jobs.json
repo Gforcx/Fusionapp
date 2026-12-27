@@ -1,0 +1,20 @@
+[
+  {
+    "name": "verify-android (29, pixel_c)",
+    "head_sha": "87c947608f07bd5f9792dad8662484fd32bf7add",
+    "id": 161269419512,
+    "html_url": "https://github.com/Gforcx/Fusionapp/actions/runs/52153420594/job/161269419512",
+    "started_at": "2026-12-27T18:35:57Z",
+    "completed_at": "2026-12-27T18:45:46Z",
+    "conclusion": "success"
+  },
+  {
+    "name": "verify-android (36, pixel_6)",
+    "head_sha": "87c947608f07bd5f9792dad8662484fd32bf7add",
+    "id": 161269419850,
+    "html_url": "https://github.com/Gforcx/Fusionapp/actions/runs/52153420594/job/161269419850",
+    "started_at": "2026-12-27T18:35:57Z",
+    "completed_at": "2026-12-27T18:41:28Z",
+    "conclusion": "success"
+  }
+]
