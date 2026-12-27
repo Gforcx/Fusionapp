@@ -115,6 +115,10 @@ final class KeyboardCheck {
         assertEquals("aveo",find(d,FIELD).getText());
     }
     private static void assertMap(UiAutomation automation,Rect expected){
+        // The text cursor drag handle is also a TYPE_APPLICATION window owned
+        // by the navigation fixture. Compare the largest window, as for the
+        // other tests of the split geometry. Keep exact equality.
+        Rect best=null;
         for(AccessibilityWindowInfo window:automation.getWindows()){
             AccessibilityNodeInfo root=null;
             try {
@@ -122,10 +126,11 @@ final class KeyboardCheck {
                 root=window.getRoot();
                 if(root==null || !MAP.equals(String.valueOf(root.getPackageName())))continue;
                 Rect bounds=new Rect();window.getBoundsInScreen(bounds);
-                assertEquals("Map window unchanged",expected,bounds);
-                return;
+                if(!bounds.isEmpty()&&(best==null||bounds.width()*bounds.height()>best.width()*best.height()))
+                    best=bounds;
             } finally {if(root!=null)root.recycle();window.recycle();}
         }
-        fail("Missing navigation window");
+        assertNotNull("Missing navigation window",best);
+        assertEquals("Map window unchanged",expected,best);
     }
 }

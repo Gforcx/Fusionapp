@@ -268,6 +268,7 @@ public final class SplitScreenAndroid10Test {
             recordFixtureShell(command+"LIBRARY");
             tapPanelButton(right,"libraryButton","probe.library");
             await("playlist from media service",10000,()->readDomElement(right,"firstSong").optString("text").contains("Mes playlists"));
+            SystemClock.sleep(430);
             saveScreen("music-library");
             tapPanelButton(right,"firstSong","probe.playlist");
             await("playlist title from media service",8000,()->readDomElement(right,"firstSong").optString("text").contains("Trajet du matin"));
@@ -275,6 +276,7 @@ public final class SplitScreenAndroid10Test {
                     "document.getElementById('catalogQuery').value='Aveo'",null));
             tapPanelButton(right,"catalogSubmit","probe.mediaSearch");
             await("Android media library search",9000,()->readDomElement(right,"firstSong").optString("text").contains("Résultat pour Aveo"));
+            SystemClock.sleep(430);
             saveScreen("music-search");
             tapPanelButton(right,"closeCollection","probe.closeLibrary");
             tapPanelButton(right,"musicTab","probe.musicTab");
@@ -509,10 +511,12 @@ public final class SplitScreenAndroid10Test {
 
         tapPanelButton(settings,"themeTab","probe.interface");
         await("Six ready to use themes",8000,()->readDomElement(settings,"pick-ambre").optBoolean("hit"));
+        SystemClock.sleep(430);
         saveScreen("themes");
         tapPanelButton(settings,"pick-ambre","probe.amber");
         await("Selected theme saved natively",6000,()->"ambre".equals(new Config(context).string("theme","")));
         await("Amber in settings WebView",6000,()->"ambre".equals(readDomElement(settings,"pick-ambre").optString("theme")));
+        SystemClock.sleep(430);
         saveScreen("theme-amber");
         tapPanelButton(settings,"pick-amethyste","probe.amethyst");
         await("Amethyst restored",6000,()->"amethyste".equals(new Config(context).string("theme","")));
