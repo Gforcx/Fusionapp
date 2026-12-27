@@ -411,7 +411,7 @@ check(compact.get('spectrumInfo').textContent==='Activé','Permission state show
     receive('mediaLibrary',{request:last().data.request,playRequested:true});
     check(sidebar.get('collection').hidden,'Dismiss on play request');
     receive('speed',{speed:78,limit:70,over:true});
-    check(sidebar.context.document.body.classList.contains('overspeed')&&sidebar.get('roadLimit').textContent==='70','Silent red warning');
+    check(sidebar.context.document.body.classList.contains('overspeed')&&!sidebar.get('roadInfo').hidden,'Silent red warning');
     receive('speed',{speed:70,limit:70,over:false});
     check(!sidebar.context.document.body.classList.contains('overspeed'),'Return to theme at limit');
     receive('speed',{speed:125,limit:0,over:true});

@@ -19,6 +19,13 @@ final class RoadLimit {
     static int limit(Map<String,String> tags,boolean forward){
         if(!tags.containsKey("highway")||tags.containsKey("junction")||tags.containsKey("construction")
                 || "yes".equals(tags.get("area")) || "signals".equals(tags.get("source:maxspeed")))return 0;
+        String kind=tags.get("highway");
+        if("construction".equals(kind)||"busway".equals(kind)||"proposed".equals(kind))return 0;
+        for(String key:new String[]{"access","vehicle","motor_vehicle","motorcar"}){
+            String rule=tags.get(key);
+            if(rule!=null&&!("yes".equals(rule)||"designated".equals(rule)||"permissive".equals(rule)))return 0;
+            if(tags.containsKey(key+":conditional"))return 0;
+        }
         for(String k:tags.keySet()){
             if(k.startsWith("oneway:"))return 0;
             // Do not infer a posted value from national defaults, signs, vehicle,

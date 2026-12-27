@@ -1246,7 +1246,7 @@ public final class SplitScreenService extends AccessibilityService {
                 if (stable(latest.divider
                         && SplitGeometry.dockTransition(latest.waze, latest.screenWidth, latest.screenHeight), latest)) {
                     if (SplitGeometry.onLeft(latest.waze, latest.screenWidth)) {
-                        enter(Phase.WAIT_PAIR, 8000, "Ouverture du panneau RoadDeck à droite…");
+                        enter(Phase.WAIT_PAIR, 15500, "Ouverture du panneau RoadDeck à droite…");
                         launchPanel();
                     } else if (!swapUsed) {
                         swapUsed = true;
@@ -1274,7 +1274,7 @@ public final class SplitScreenService extends AccessibilityService {
                     if (SplitGeometry.onLeft(latest.panel, latest.screenWidth)) {
                         fail("L’autoradio n’a pas conservé le panneau à droite. Aucune partie de Waze n’est masquée.");
                     } else {
-                        enter(Phase.WAIT_PAIR, 8000, "Ouverture de Waze à gauche…");
+                        enter(Phase.WAIT_PAIR, 15500, "Ouverture de Waze à gauche…");
                         launchWaze();
                     }
                 }

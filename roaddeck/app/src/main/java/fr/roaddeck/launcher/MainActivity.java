@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();resumed=true;fullscreen();
+        if(web!=null)web.onResume();
         stopService(new Intent(this,OverlayService.class));
         if(isPanelSettings())SplitScreenService.onPanelState(true,isInMultiWindowMode());
         if(ready){
@@ -118,7 +119,14 @@ public class MainActivity extends Activity {
             pushState();emit("wazeState",overlaySnapshot());}
         scheduleAutomaticSplit();
     }
-    @Override protected void onPause(){resumed=false;main.removeCallbacks(autoStartCheck);super.onPause();}
+    @Override protected void onPause(){
+        resumed=false;
+        main.removeCallbacks(autoStartCheck);
+        // Pause only this WebView before a full-screen Android settings handoff.
+        // Never suspend all WebView timers, which would freeze the split dashboard.
+        if(web!=null&&!isInMultiWindowMode())web.onPause();
+        super.onPause();
+    }
     @Override public void onMultiWindowModeChanged(boolean inMultiWindowMode,android.content.res.Configuration configuration){
         super.onMultiWindowModeChanged(inMultiWindowMode,configuration);
         if(isPanelSettings())SplitScreenService.onPanelState(visible,inMultiWindowMode);
@@ -381,7 +389,8 @@ public class MainActivity extends Activity {
     private void changeSpeed(boolean yes){
         getSharedPreferences("roaddeck",0).edit().putBoolean("speedWarnings",yes).apply();
         auxiliarySettings();
-        if(!yes)toast("Alerte désactivée. La position précise est nécessaire.");
+        if(!yes)toast(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED?
+                "Alerte désactivée.":"Alerte désactivée. La position précise est nécessaire.");
     }
     private void auxiliarySettings(){
         ComponentName keyboard=new ComponentName(this,RoadKeysService.class);

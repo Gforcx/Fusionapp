@@ -16,6 +16,8 @@ public final class SilentPlayer extends BroadcastReceiver {
     private static final String PREFIX="fr.roaddeck.playerfixture.";
     @Override public void onReceive(Context context,Intent intent) {
         String action=intent.getAction();
+        if((PREFIX+"LIBRARY").equals(action)){SilentLibrary.available=true;return;}
+        if((PREFIX+"RESET").equals(action))SilentLibrary.available=false;
         if((PREFIX+"RESET").equals(action)) {
             if(session!=null)session.release();
             session=null;plays=0;buffering=initializePaused=false;return;

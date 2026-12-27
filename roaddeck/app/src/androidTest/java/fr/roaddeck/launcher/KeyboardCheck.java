@@ -25,13 +25,14 @@ import org.json.JSONObject;
 final class KeyboardCheck {
     private static final String APP="fr.roaddeck.launcher", MAP="com.waze", IME=APP+"/.RoadKeysService";
     private static final String HARD="show_ime_with_hard_keyboard";
-    private static final BySelector FIELD=By.res(MAP,"destination");
+    private static final BySelector FIELD=By.pkg(MAP).clazz("android.widget.EditText");
     private static BySelector key(String name){return By.pkg(APP).desc(name);}
 
     static void verify(UiDevice device,UiAutomation automation,Rect navigation,File evidenceDirectory) throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         JSONObject state=SplitScreenService.snapshot(context);
         assertTrue("Waze-left pair established",state.optBoolean("active")&&!state.optBoolean("startupPending"));
+        automation.setServiceInfo(automation.getServiceInfo());
         assertNotNull("Test map editor",device.wait(Until.findObject(FIELD),5000));
         assertFalse("Map editor must not autofocus",device.findObject(FIELD).isFocused());
         String previous=device.executeShellCommand("settings get secure default_input_method").trim();
@@ -46,15 +47,15 @@ final class KeyboardCheck {
             device.executeShellCommand("ime set "+IME);
             assertEquals(IME,device.executeShellCommand("settings get secure default_input_method").trim());
             SystemClock.sleep(500);
-            String size=find(device,By.res(MAP,"map_dimensions")).getText();
+            String size=find(device,By.pkg(MAP).textContains("px · fenêtre redimensionnée")).getText();
             open(device,automation,navigation);
             for(String letter:new String[]{"a","v","e","o"})tap(device,automation,key(letter),navigation,false);
-            assertTrue("IME entered text in the independent map",device.wait(Until.hasObject(By.res(MAP,"destination").text("aveo")),6000));
-            assertEquals("No map content resize",size,find(device,By.res(MAP,"map_dimensions")).getText());
+            assertTrue("IME entered text in the independent map",device.wait(Until.hasObject(By.pkg(MAP).clazz("android.widget.EditText").text("aveo")),6000));
+            assertEquals("No map content resize",size,find(device,By.pkg(MAP).textContains("px · fenêtre redimensionnée")).getText());
             assertMap(automation,navigation);
             assertTrue(device.takeScreenshot(new File(evidenceDirectory,"keyboard-right.png")));
             tap(device,automation,key("Rechercher"),navigation,false);
-            assertTrue("Search action delivered",device.wait(Until.hasObject(By.res(MAP,"fixture_title").text("Recherche · aveo")),6000));
+            assertTrue("Search action delivered",device.wait(Until.hasObject(By.pkg(MAP).clazz("android.widget.TextView").text("Recherche · aveo")),6000));
             dismissed(device,automation,navigation);
             open(device,automation,navigation);
             assertTrue("Android Back",device.pressKeyCode(KeyEvent.KEYCODE_BACK));

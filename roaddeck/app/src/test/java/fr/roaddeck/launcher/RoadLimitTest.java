@@ -29,6 +29,13 @@ public final class RoadLimitTest {
         assertEquals(0,match(0,road(0)));
         assertEquals(0,match(0,road(0,"maxspeed","50","junction","roundabout")));
     }
+    @Test public void closedOrRestrictedRoadsCannotTrigger(){
+        for(String kind:new String[]{"construction","busway","proposed"})
+            assertEquals(0,match(0,road(0,"highway",kind,"maxspeed","30")));
+        for(String key:new String[]{"access","motor_vehicle","motorcar","vehicle"})
+            assertEquals(0,match(0,road(0,key,"no","maxspeed","30")));
+        assertEquals(0,match(0,road(0,"maxspeed","50"),road(.00004,"maxspeed","30","access","no")));
+    }
     @Test public void followsWayDirectionAndOneWayRules(){
         RoadLimit.Way w=road(0,"maxspeed","80","maxspeed:forward","50","maxspeed:backward","70");
         assertEquals(50,match(355,w));

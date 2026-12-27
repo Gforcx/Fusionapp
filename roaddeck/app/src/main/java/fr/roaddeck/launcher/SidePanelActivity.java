@@ -119,12 +119,14 @@ public final class SidePanelActivity extends Activity {
         if(ready){emit("wazeState",SplitScreenService.snapshot(this));reportPanelDrawReady();}
     }
     private void startSpeed(){
-        if(!visible || !ready || isFinishing() || speeds!=null)return;
+        if(!visible || !ready || isFinishing())return;
         if(!getSharedPreferences("roaddeck",0).getBoolean("speedWarnings",false)||
            checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            if(speeds!=null){speeds.stop();speeds=null;}
             emit("speed",obj("over",false,"limit",0));return;
         }
-        speeds=new SpeedMonitor(this,this::emit);speeds.start();
+        if(speeds==null)speeds=new SpeedMonitor(this,this::emit);
+        speeds.start();
     }
     @Override protected void onStop(){
         if(library!=null)library.close();

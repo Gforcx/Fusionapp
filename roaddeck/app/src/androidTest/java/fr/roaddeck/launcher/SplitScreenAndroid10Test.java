@@ -233,6 +233,21 @@ public final class SplitScreenAndroid10Test {
         SystemClock.sleep(500); // wait for CSS interpolation before measuring another control
     }
 
+    /** Inject test values only in the instrumented build, without the GPS or any location permission. */
+    private void checkSilentWarning(SidePanelActivity right) throws Exception {
+        right.runOnUiThread(()->findWebView(right.getWindow().getDecorView()).evaluateJavascript(
+                "RoadDeckOverlay.receive({type:'speed',data:{speed:76,limit:70,over:true}})",null));
+        await("silent red warning, respect reduced motion",5000,()->{
+            String rendered=readDomElement(right,"dashboard").optString("warningAnimation");
+            return "speed-glow".equals(rendered)||"speed-static".equals(rendered);
+        });
+        SystemClock.sleep(710);
+        saveScreen("speed-visual");
+        right.runOnUiThread(()->findWebView(right.getWindow().getDecorView()).evaluateJavascript(
+                "RoadDeckOverlay.receive({type:'speed',data:{speed:70,limit:70,over:false}})",null));
+        await("normal palette restored",5000,()->"none".equals(readDomElement(right,"dashboard").optString("warningAnimation")));
+    }
+
     private void inspectCockpit(SidePanelActivity right, Rect navigation, int panelTask) throws Exception {
         Config config=new Config(context);
         JSONObject previous=config.publicSettings();
@@ -249,6 +264,19 @@ public final class SplitScreenAndroid10Test {
                 return view.optBoolean("artReady")&&view.optBoolean("artPlaying");
             });
             saveScreen("music-art-playing");
+            checkSilentWarning(right);
+            recordFixtureShell(command+"LIBRARY");
+            tapPanelButton(right,"libraryButton","probe.library");
+            await("playlist from media service",10000,()->readDomElement(right,"firstSong").optString("text").contains("Mes playlists"));
+            saveScreen("music-library");
+            tapPanelButton(right,"firstSong","probe.playlist");
+            await("playlist title from media service",8000,()->readDomElement(right,"firstSong").optString("text").contains("Trajet du matin"));
+            right.runOnUiThread(()->findWebView(right.getWindow().getDecorView()).evaluateJavascript(
+                    "document.getElementById('catalogQuery').value='Aveo'",null));
+            tapPanelButton(right,"catalogSubmit","probe.mediaSearch");
+            await("Android media library search",9000,()->readDomElement(right,"firstSong").optString("text").contains("Résultat pour Aveo"));
+            saveScreen("music-search");
+            tapPanelButton(right,"closeCollection","probe.closeLibrary");
             tapPanelButton(right,"musicTab","probe.musicTab");
             await("Detected installed audio player with its launcher icon",10000,()->{
                 JSONObject view=readDomElement(right,"fixturePlayer");
@@ -1119,6 +1147,11 @@ public final class SplitScreenAndroid10Test {
                 + "try{o.cockpitReady=!!(f&&f.contentDocument.querySelector('#appsButton').getBoundingClientRect().width>0);}catch(ignore){}"
                 + "o.artReady=!!(m&&m.classList.contains('has-art')&&bg&&bg.complete&&bg.naturalWidth>0);"
                 + "o.theme=document.documentElement.dataset.theme;"
+                + "if("+JSONObject.quote(id)+"==='firstSong')e=document.querySelector('#catalogItems button');"
+                + "if(e&&e.id==='dashboard'){var a=getComputedStyle(e,'::after').animationName;"
+                + "o.warningAnimation=!document.body.classList.contains('overspeed')?'none':"
+                + "getComputedStyle(e).backgroundColor!=='rgb(54, 11, 19)'?'missing-color':"
+                + "matchMedia('(prefers-reduced-motion:reduce)').matches&&a==='none'?'speed-static':a;}"
                 + "o.artPlaying=!!(m&&m.classList.contains('playing'));"
                 + "var group=document.querySelector('[data-expanded]');o.expanded=group?group.getAttribute('data-expanded'):'';"
                 + "if("+JSONObject.quote(id)+"==='fixturePlayer'){e=document.querySelector('#playerList button[data-package=\"fr.roaddeck.playerfixture\"]');"

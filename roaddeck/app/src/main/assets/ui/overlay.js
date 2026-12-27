@@ -286,8 +286,6 @@
         const over=known&&data.over===true&&Number.isFinite(data.speed)&&data.speed>limit;
         document.body.classList.toggle('overspeed',over);
         $('roadInfo').hidden=!known;
-        setText('roadLimit',known?String(Math.round(limit)):'');
-        setText('roadSpeed',over?Math.round(data.speed)+' km/h':'');
         if(known)speedTimer=setTimeout(()=>speed({}),5500);
     }
     function catalogRequest(cmd){
