@@ -31,7 +31,8 @@ import org.json.JSONObject;
  * and the reveal interval; this class has no timer and never inspects other windows.
  */
 final class SystemBarMask {
-    private static final int COLOR = 0xff0c1020;
+    private OverlayPalette palette = OverlayPalette.ORIGINAL;
+    private final OverlayPalette.Watch themes;
     private final Context context;
     private final WindowManager windowManager;
     private final Runnable onReveal;
@@ -59,6 +60,13 @@ final class SystemBarMask {
         this.windowManager = windowManager;
         this.onReveal = onReveal;
         this.onChanged = onChanged;
+        themes = new OverlayPalette.Watch(context, next -> {
+            if (destroyed) return;
+            palette = next;
+            for (Part part : parts) part.view.setBackgroundColor(next.background);
+            if (signalView != null) signalView.applyPalette(next);
+        });
+        themes.start();
     }
 
     /** Reuses existing windows when their requested rectangles have not changed. */
@@ -93,8 +101,8 @@ final class SystemBarMask {
         try {
             for (SplitGeometry.Box box : requested) {
                 boolean topBand = box.left == 0 && box.top == 0 && box.right == screenWidth;
-                View view = topBand ? (signalView = new NetworkSignalView(context)) : new View(context);
-                view.setBackgroundColor(COLOR);
+                View view = topBand ? (signalView = new NetworkSignalView(context, palette)) : new View(context);
+                view.setBackgroundColor(palette.background);
                 view.setAlpha(0f);
                 view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
                 view.setContentDescription("Afficher les commandes Android");
@@ -156,6 +164,7 @@ final class SystemBarMask {
         if (destroyed) return;
         allowed = false;
         destroyed = true;
+        themes.stop();
         removeParts();
         signalReader.shutdownNow();
         requested = Collections.emptyList();

@@ -15,7 +15,8 @@ import java.util.List;
 /** Passive decoration: native task bounds and all touch targets remain unchanged. */
 final class SplitFrameView extends View {
     interface DrawListener { void onFrameDrawn(SplitFrameView view); }
-    private static final int BACKGROUND = 0xff0c1020;
+    private OverlayPalette palette;
+    private final OverlayPalette.Watch themes;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path navigationFill = new Path(), navigationAccent = new Path();
@@ -33,6 +34,11 @@ final class SplitFrameView extends View {
     SplitFrameView(Context context, DrawListener listener) {
         super(context);
         this.listener = listener;
+        palette = OverlayPalette.read(context);
+        themes = new OverlayPalette.Watch(context, next -> {
+            palette = next;
+            invalidate();
+        });
         density = getResources().getDisplayMetrics().density;
         edge = Math.max(1f, 2f * density);
         radius = 18f * density;
@@ -40,6 +46,16 @@ final class SplitFrameView extends View {
         setFocusable(false);
         setClickable(false);
         setWillNotDraw(false);
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        themes.start();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        themes.stop();
+        super.onDetachedFromWindow();
     }
 
     int maximumInsetPixels() {
@@ -181,7 +197,7 @@ final class SplitFrameView extends View {
         Region total = new Region();
         Region nav = new Region();
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(BACKGROUND);
+        paint.setColor(palette.background);
         gapPixels = 0;
         if (gap != null) {
             RectF bounds = local(gap);
@@ -193,10 +209,10 @@ final class SplitFrameView extends View {
             gapPixels = pixelArea(gapRegion);
         }
         if (framed) {
-            drawShape(canvas, navigationFill, navigation, BACKGROUND);
-            drawShape(canvas, navigationAccent, navigation, 0xff986acc);
-            drawShape(canvas, panelFill, panel, BACKGROUND);
-            drawShape(canvas, panelAccent, panel, 0xff34263f);
+            drawShape(canvas, navigationFill, navigation, palette.background);
+            drawShape(canvas, navigationAccent, navigation, palette.mapEdge);
+            drawShape(canvas, panelFill, panel, palette.background);
+            drawShape(canvas, panelAccent, panel, palette.panelEdge);
             addShape(nav, navigationFill, navigation, allowed);
             addShape(nav, navigationAccent, navigation, allowed);
             total.op(nav, Region.Op.UNION);
@@ -241,7 +257,7 @@ final class SplitFrameView extends View {
         if (navigation == null || inner.isEmpty()) return;
         int saved = canvas.save();
         canvas.clipRect(inner);
-        textPaint.setColor(0xffffffff);
+        textPaint.setColor(palette.previewInk);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
         textPaint.setTextSize(14f * density);
@@ -258,7 +274,7 @@ final class SplitFrameView extends View {
         Region badgeRegion = new Region();
         badgeRegion.setPath(badgePath, allowed);
         previewPixels = pixelArea(badgeRegion);
-        paint.setColor(0xffab47e5);
+        paint.setColor(palette.previewFill);
         canvas.drawRoundRect(badge, 8f * density, 8f * density, paint);
         Paint.FontMetrics metrics = textPaint.getFontMetrics();
         canvas.drawText(label, badge.centerX(), badge.centerY() - (metrics.ascent + metrics.descent) / 2f, textPaint);

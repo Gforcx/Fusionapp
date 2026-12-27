@@ -391,4 +391,37 @@ check(compact.calls[compact.calls.length-1].type==='spectrum','Explicit native a
 rd.receive({type:'spectrumState',data:{enabled:true,message:'Activé'}});
 check(compact.get('spectrumInfo').textContent==='Activé','Permission state shown in settings');
 }
+{
+    const receive=(type,data)=>sidebar.context.RoadDeckOverlay.receive({type,data});
+    const last=()=>sidebar.calls[sidebar.calls.length-1];
+    sidebar.clickAction('library');
+    check(!sidebar.get('collection').hidden&&last().type==='mediaLibrary'&&last().data.action==='root','Query selected player');
+    const folder={id:'folder',browsable:true,name:'Playlists'};
+    receive('mediaLibrary',{request:last().data.request,items:[folder]});
+    sidebar.get('catalogItems').firstChild.click();
+    check(last().data.action==='children'&&last().data.id==='folder','Follow the provider playlist tree');
+    sidebar.get('catalogQuery').value='Essai';
+    sidebar.get('catalogSubmit').click();
+    check(last().data.action==='search'&&last().data.query==='Essai','Search does not start playback');
+    receive('mediaLibrary',{request:last().data.request-1,items:[folder]});
+    check(!sidebar.get('catalogItems').firstChild,'Discard a delayed folder response');
+    receive('mediaLibrary',{request:last().data.request,items:[{id:'a',name:'Titre',playable:true}]});
+    sidebar.get('catalogItems').firstChild.click();
+    check(last().data.action==='play'&&last().data.id==='a','Play a catalog result by opaque ID');
+    receive('mediaLibrary',{request:last().data.request,playRequested:true});
+    check(sidebar.get('collection').hidden,'Dismiss on play request');
+    receive('speed',{speed:78,limit:70,over:true});
+    check(sidebar.context.document.body.classList.contains('overspeed')&&sidebar.get('roadLimit').textContent==='70','Silent red warning');
+    receive('speed',{speed:70,limit:70,over:false});
+    check(!sidebar.context.document.body.classList.contains('overspeed'),'Return to theme at limit');
+    receive('speed',{speed:125,limit:0,over:true});
+    check(!sidebar.context.document.body.classList.contains('overspeed')&&sidebar.get('roadInfo').hidden,'No alert when road is unknown');
+    let pulses=0;sidebar.get('cover').animate=()=>{pulses++;return {cancel(){}}};
+    receive('state',{music:player});receive('beat',{level:.68});
+    check(pulses===1,'Bass scales the active cover');
+    receive('settings',{motion:0});receive('beat',{level:.95});
+    check(pulses===1,'Disabled movement has no beat animation');
+    receive('settings',{motion:2});receive('state',{music:{...player,playing:false}});receive('beat',{level:1});
+    check(pulses===1,'Paused music has no movement');
+}
 console.log('PASS: ' + checks + ' split/compact-settings assertions; DOM/Android bridge simulated, no browser or device used.');

@@ -13,10 +13,16 @@ final class NetworkSignalView extends View {
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float scale;
     private LinearGradient tint;
+    private OverlayPalette palette;
     private NetworkSignal sample = NetworkSignal.unavailable();
 
     NetworkSignalView(Context context) {
+        this(context, OverlayPalette.read(context));
+    }
+
+    NetworkSignalView(Context context, OverlayPalette initial) {
         super(context);
+        palette = initial;
         scale = getResources().getDisplayMetrics().density;
         ink.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         ink.setStrokeCap(Paint.Cap.ROUND);
@@ -57,8 +63,16 @@ final class NetworkSignalView extends View {
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        refreshTint(width);
+    }
+    void applyPalette(OverlayPalette next) {
+        palette = next;
+        refreshTint(getWidth());
+        invalidate();
+    }
+    private void refreshTint(int width) {
         if (width > 0) tint = new LinearGradient(.28f*width, 0, .72f*width, 0,
-                new int[]{0xffa384ff,0xffd69df8,0xff98aaff,0xff68e4ed},null,Shader.TileMode.CLAMP);
+                palette.spectrum, null, Shader.TileMode.CLAMP);
     }
 
     private static String concise(NetworkSignal sample){
@@ -111,11 +125,14 @@ final class NetworkSignalView extends View {
             ink.setShader(null);ink.setAlpha(255);
             if((settling||playing)&&isAttachedToWindow())postInvalidateOnAnimation();
         }
-        icon(canvas,left+.55f*size,center,size,warn?0xffffba85:0xff9ecafa);
+        icon(canvas,left+.55f*size,center,size,warn?0xffffba85:palette.network);
         if(text){
-            ink.setStyle(Paint.Style.FILL);ink.setColor(warn?0xffefb892:0xffd5ddf3);
+            ink.setStyle(Paint.Style.FILL);ink.setColor(warn?0xffefb892:palette.networkText);
             canvas.drawText(label,w-10*unit-width,center-.5f*(ink.ascent()+ink.descent()),ink);
         }
+        // The API 29 software rasterizer can round antialiased gradient-edge alpha
+        // down by one. Seal those pixels against the opaque background as well.
+        canvas.drawColor(palette.background,android.graphics.PorterDuff.Mode.DST_OVER);
     }
 
     private void icon(Canvas canvas, float x, float y, float s, int color) {
@@ -132,7 +149,7 @@ final class NetworkSignalView extends View {
         } else if ("mobile".equals(sample.type) && sample.level >= 0) {
             ink.setStrokeWidth(s * .16f);
             for (int i = 0; i < 4; i++) {
-                ink.setColor(i * 25 < sample.level ? color : 0xff515b78);
+                ink.setColor(i * 25 < sample.level ? color : palette.emptyColumn);
                 float column = x + (i - 1.5f) * .265f * s;
                 canvas.drawLine(column, y + s * .34f, column, y + s * (.26f - .21f * i), ink);
             }

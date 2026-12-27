@@ -1,0 +1,188 @@
+/* One palette for the landscape launcher, the right panel and its settings.
+   Plain sRGB and opacity layers work on Android 10 WebViews without color-mix(). */
+:root,html[data-theme="amethyste"]{
+    --accent:#CBA6FF; --accent2:#9C83F8; --base:#0C0D1D; --surface:#222139;
+    --ink:#F9F7FF; --muted:#D4CDEB; --on-accent:#1C1036;
+}
+html[data-theme="ocean"]{
+    --accent:#68EEFF; --accent2:#5BA9FF; --base:#06141F; --surface:#102C40;
+    --ink:#F1FBFF; --muted:#BCDFEE; --on-accent:#031B2A;
+}
+html[data-theme="ambre"]{
+    --accent:#FFD782; --accent2:#F49D41; --base:#131417; --surface:#2B2927;
+    --ink:#FFF9ED; --muted:#E6D7C2; --on-accent:#28190B;
+}
+html[data-theme="rubis"]{
+    --accent:#FF9AAB; --accent2:#F56778; --base:#190F18; --surface:#362030;
+    --ink:#FFF5F8; --muted:#F3CBD6; --on-accent:#300913;
+}
+html[data-theme="foret"]{
+    --accent:#83F1BE; --accent2:#49CCAA; --base:#071916; --surface:#14362D;
+    --ink:#F2FFF9; --muted:#BCE3D3; --on-accent:#04291F;
+}
+html[data-theme="glacier"]{
+    --accent:#1566B8; --accent2:#294799; --base:#E8F0F7; --surface:#F8FBFF;
+    --ink:#122338; --muted:#415B76; --on-accent:#FFFFFF;
+}
+:root{
+    color:var(--ink);
+    --wash:rgba(255,255,255,.07); --line:rgba(255,255,255,.14);
+    --rim:rgba(255,255,255,.26); --lift:rgba(0,0,0,.24);
+    --glass:rgba(7,11,22,.55); --shade:rgba(0,0,0,.36);
+    --ink-shadow:0 1px 5px rgba(0,0,0,.43);
+    --action:linear-gradient(125deg,var(--accent),var(--accent2));
+    --card:linear-gradient(135deg,var(--surface) 30%,var(--base));
+    --danger:#FFACB8;
+}
+html[data-theme="glacier"],html[data-light="true"]{
+    color-scheme:light;
+    --wash:rgba(12,44,86,.07); --line:rgba(17,45,87,.16);
+    --rim:rgba(18,44,71,.28); --lift:rgba(31,60,101,.15);
+    --glass:rgba(255,255,255,.72); --shade:rgba(255,255,255,.54);
+    --ink-shadow:none; --danger:#A71939;
+}
+html,body,body.unified-frame,#cockpit,#cockpitPanel,#navigationPane,
+.stage.panel-settings,.panel-settings>.overlay{background:var(--base);color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline-color:var(--accent)}
+input,select,input:read-only,pre,#appSearch{background:var(--base);color:var(--ink);border-color:var(--rim)}
+input::placeholder,#appSearch::placeholder{color:var(--muted)}
+input[type=checkbox]{accent-color:var(--accent)}
+::-webkit-scrollbar-thumb{background:var(--muted)}
+.unified-frame #dashboard,#navigationPane,.navigation-card{border-color:var(--line)}
+.navigation-card,.panel-card,#mediaCard,#gateCard,#weatherCard,.dialog,#players .picker-shell{
+    background:var(--card);color:var(--ink)
+}
+.panel-card{box-shadow:inset 0 0 0 1px var(--line),0 3px 8px var(--lift)}
+/* Preserve the live illustration between the two themed edges of the clock. */
+#weatherScene>.wx-protect{
+    background:linear-gradient(90deg,var(--base) 0%,var(--base) 16%,transparent 40%,transparent 53%,var(--base) 85%,var(--base)),
+               linear-gradient(0deg,var(--shade),transparent 42%);
+    opacity:.87
+}
+#weatherDetails{background:linear-gradient(transparent,var(--base) 66%)}
+#weatherSummary,#weatherDetails,.track-info,.media-bottom,.controls,#musicSummary{text-shadow:var(--ink-shadow)}
+#weatherSummary #date,#weatherSummary #weatherText,.forecast small{color:var(--ink)}
+#weatherSettings{background:var(--surface);color:var(--ink);border-color:var(--rim)}
+#gateCard:before{
+    content:"";position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;z-index:-1;
+    background:radial-gradient(ellipse at 10% 0%,var(--accent2),transparent 69%);opacity:.11
+}
+#rail stop:first-child{stop-color:var(--accent)}
+#rail stop:last-child{stop-color:var(--accent2)}
+.gate-art{filter:none}
+.gate-glyph,.large,#playerList b,#favoriteButton,#saveStatus,.choice strong{color:var(--accent)}
+#gateSettings,.chevron,#editHint,#drawerStatus,#dashboard footer button,#panelFrameStatus,
+.modal p,.editing .is-hidden span,#wazeHint,#navigationPane .nav-footer button{color:var(--muted)}
+#appsButton,#editApps,#closeDrawer,#systemBarsButton,#players #closePlayers,
+#players #otherPlayers,.modal button,#playerList button,.dialog .close,
+form button,.picker button,.results button{
+    color:var(--ink);border-color:var(--line);background:var(--wash)
+}
+#appsButton{color:var(--accent)}
+.app-tile:active{background:var(--wash)}
+.app-tile strong,#playerList strong,.editing .app-tile:before{
+    color:var(--on-accent);background:var(--accent);border-color:var(--ink)
+}
+.editing .app-tile.is-hidden:before{background:var(--base);border-color:var(--muted);color:var(--muted)}
+.tabs [aria-selected=true],#gateButton,#editApps[aria-pressed=true],.modal .primary,
+.primary,form button.primary,#navigationPane .nav-start,.settings-layout nav button.active{
+    background:var(--action);color:var(--on-accent);border-color:transparent;text-shadow:none;
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.3),0 2px 6px var(--lift)
+}
+#navigationPane #setupAssistant:not([hidden])+#launchWaze{
+    background:var(--surface);color:var(--ink);border-color:var(--line)
+}
+#playerList button[aria-pressed=true]{background:var(--base);border-color:var(--accent)}
+#players .picker-shell,.dialog,.toast,#message{border-color:var(--rim);box-shadow:0 8px 32px var(--lift)}
+.modal,#players,.overlay{background:rgba(5,9,19,.78)}
+.modal:not(#players){background:var(--base)}
+.toast,#message{background:var(--surface);color:var(--ink);border:1px solid var(--rim)}
+.toast.error,#message.error{background:var(--surface);color:var(--danger);border-color:var(--danger)}
+.dialog header,form footer,#manualRadioForm{border-color:var(--line)}
+.settings-layout nav,.choice{background:var(--base)}
+.settings-layout nav button,.settings-content p,.settings-content p.note,
+.settings-content label,.results button small,.results .empty{color:var(--muted)}
+.settings-content .warning{border-left-color:var(--accent)}
+.settings-content input[type=color]{height:52px;padding:4px;width:100%;cursor:pointer}
+.settings-content input[type=color]::-webkit-color-swatch{border:none;border-radius:6px}
+.settings-layout nav button{flex-shrink:0}
+.settings-layout nav{overflow-y:auto}
+.panel-settings .settings-layout nav{overflow-y:hidden}
+
+/* Neutral scrim tinted by the user's palette, independent of the animated image. */
+.album-field{background:var(--card)}
+.album-field:after{
+    background:linear-gradient(100deg,transparent 0%,var(--base) 50%,var(--base) 86%),
+               linear-gradient(0deg,var(--base),transparent 52%,var(--base));
+    opacity:.75
+}
+.album-light{
+    background:radial-gradient(ellipse at 32% 28%,var(--accent),transparent 37%),
+               radial-gradient(ellipse at 75% 67%,var(--accent2),transparent 36%)
+}
+.summary-art span,.art span{background:var(--action);color:var(--on-accent)}
+.track-info span,.media-bottom small,.summary-label span,#resumeStatus,#sources{color:var(--ink)}
+#trackArtist,.summary-label span{opacity:.9}
+.tabs{background:var(--glass);box-shadow:inset 0 0 0 1px var(--line)}
+.tabs button{color:var(--ink)}
+#timeline:before{background:var(--rim)}
+#timeline span{background:var(--action)}
+.art img,.summary-art>*{box-shadow:0 4px 14px var(--lift)}
+
+/* The transport occupies the same vertical slot at all four existing breakpoints.
+   Its three hit regions meet, with a solid central disc and two broad tap targets. */
+#musicDetails .controls{
+    --disc:calc(var(--play) - 8px);
+    position:relative;align-self:center;isolation:isolate;
+    display:flex;align-items:center;justify-content:center;
+    width:88%;max-width:calc(var(--play) * 5.2);height:var(--play);
+    border-radius:999px;
+    background:linear-gradient(180deg,var(--wash),transparent),var(--glass);
+    box-shadow:inset 0 1px 0 var(--rim),inset 0 0 0 1px var(--line),0 4px 11px var(--lift)
+}
+.controls button{
+    display:flex;align-items:center;justify-content:center;
+    border-radius:999px;position:relative;
+    width:auto;height:100%;min-width:0;flex:1;
+    color:var(--ink);padding:0;
+    transition:background-color .15s ease,transform .15s ease
+}
+.controls button[data-act=previous]{padding-left:4%}
+.controls button[data-act=next]{padding-right:4%}
+.controls button svg{
+    flex:none;width:calc(var(--play) * .45);height:calc(var(--play) * .45);
+    color:inherit;fill:currentColor;pointer-events:none
+}
+.controls #playButton{
+    flex:0 0 var(--play);width:var(--play);height:100%;
+    background:none;box-shadow:none;color:var(--on-accent);isolation:isolate
+}
+#playButton:before,#playButton:after{
+    content:"";position:absolute;z-index:-1;pointer-events:none;border-radius:50%;
+    width:var(--disc);height:var(--disc);left:4px;top:4px
+}
+#playButton:before{
+    background:var(--accent);box-shadow:0 0 17px 3px var(--accent);
+    opacity:.13;transition:opacity .35s ease
+}
+.playing #playButton:before{opacity:.30}
+#playButton:after{
+    background:linear-gradient(145deg,var(--accent) 23%,var(--accent2));
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.56),inset 0 -1px 2px var(--line),0 2px 6px var(--lift)
+}
+#playButton svg{height:46%;width:46%;fill:currentColor}
+.controls button:active{background:var(--wash);transform:scale(.94);filter:none}
+#musicDetails .controls #playButton:active{transform:scale(.93)}
+.controls button:focus-visible{outline-offset:0}
+@media (max-width:390px),(max-height:470px){
+    #musicDetails .controls{width:97%}
+    .controls button svg{width:22px;height:22px}
+    #playButton svg{width:21px;height:21px}
+}
+@media(max-width:300px),(max-height:380px){
+    .controls button svg,#playButton svg{width:18px;height:18px}
+}
+@media(prefers-reduced-motion:reduce){
+    .controls button,#playButton:before{transition:none}
+    .controls button:active,#musicDetails .controls #playButton:active{transform:none}
+}

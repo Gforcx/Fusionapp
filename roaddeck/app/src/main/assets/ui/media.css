@@ -1,0 +1,33 @@
+/* The baseline animation is optional. Only real FFT transients trigger the kick. */
+.playing.has-art .art,.playing.has-art .summary-art{animation:drift-cover 5s ease-in-out infinite alternate;transform-origin:50% 50%}
+@keyframes drift-cover{0%{transform:scale(1)}100%{transform:scale(1.018)}}
+html[data-motion="0"] .playing .art,html[data-motion="0"] .playing .summary-art{animation:none}
+#libraryButton{color:var(--accent);font-weight:600;display:flex;align-items:center;margin-left:6px;max-width:72%;font-size:var(--small);overflow:hidden;text-overflow:ellipsis}
+#libraryButton svg{width:1.16em;height:1.16em;flex:none;margin-right:.45em}
+#collection{padding:var(--edge);background:var(--base)}
+#collection .collection-shell{width:100%;height:100%;padding:var(--inset);border-radius:var(--radius);background:var(--card);display:flex;flex-direction:column;overflow:hidden}
+#collection header,.catalog-search{display:flex;align-items:center;flex:none;margin-bottom:8px}
+#collection h2{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--headline);margin:0 6px}
+#collection button{border:1px solid var(--line);border-radius:12px}
+#collection header button,.catalog-search button{flex:none;width:44px;margin:0}
+#folderBack{font-size:20px;line-height:1}
+#catalogQuery{flex:1;min-width:0;height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:var(--text);margin-right:8px}
+#collection #catalogSubmit{background:var(--action);color:var(--on-accent)}
+#catalogStatus{color:var(--muted);font-size:var(--small);margin:4px 0}
+#catalogStatus:empty,#catalogItems small:empty{display:none}
+#catalogItems{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+#catalogItems button{display:flex;text-align:left;align-items:center;padding:10px 12px;min-height:48px;color:var(--ink);font-weight:550;font-size:var(--text)}
+#catalogItems span{min-width:0;flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#catalogItems small{display:block;color:var(--muted);font-size:var(--small);font-weight:400;margin-top:3px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#catalogItems b{flex:none;color:var(--accent);margin-left:.5em}
+#collection #catalogOpen{margin:8px 0 0;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--text)}
+#roadInfo{display:flex;align-items:center;flex:1;min-width:0;font-size:var(--small);overflow:hidden}
+#roadLimit{flex:none;height:var(--foot);width:var(--foot);display:grid;place-items:center;border:3px solid #e84959;background:#fff;color:#181720;font-size:calc(var(--foot) * .32);border-radius:50%}
+#roadInfo small{margin-left:7px;color:var(--muted);font-size:10px;overflow:hidden}
+#roadSpeed{margin-left:7px;white-space:nowrap;font-weight:bold}
+body.overspeed{--base:#280812;--surface:#721124;--ink:#fff5ee;--muted:#ffddde;--accent:#ff937b;--accent2:#ff514a;--on-accent:#330406;--card:linear-gradient(110deg,#8c1931,#460a1a);--action:linear-gradient(130deg,#ff9886,#ff5e59)}
+body.overspeed #dashboard{background:#360b13;border-color:#ff5759}
+body.overspeed #dashboard:after{content:'';position:fixed;inset:0;top:0;left:0;bottom:0;right:0;border:3px solid #ff5656;box-shadow:inset 0 0 55px 8px #f40025a6;pointer-events:none;z-index:3;animation:speed-glow 1.9s ease-in-out infinite;opacity:.85}
+@keyframes speed-glow{0%,100%{opacity:.27}50%{opacity:.95}}
+@media(prefers-reduced-motion:reduce){.playing.has-art .art,.playing.has-art .summary-art,body.overspeed #dashboard:after{animation:none}}
+@media(max-width:410px){#libraryButton{font-size:0}#libraryButton svg{font-size:16px;margin:0 7px}#roadInfo small{display:none}}

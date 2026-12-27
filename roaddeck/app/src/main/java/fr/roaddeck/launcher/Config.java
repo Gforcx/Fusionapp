@@ -77,6 +77,33 @@ final class Config {
         }
         editor.putString("settings", old.toString()).apply();
     }
+    private JSONObject checkedPalette(JSONObject raw) throws JSONException {
+        JSONObject p=new JSONObject();
+        for(String key:Core.list("accent","accent2","base","surface","ink","muted","onAccent")){
+            String color=raw.getString(key);
+            if(!color.matches("#[A-Fa-f0-9]{6}"))throw new JSONException("Couleur invalide");
+            p.put(key,color);
+        }
+        return p;
+    }
+    synchronized void appearance(JSONObject data) throws JSONException {
+        JSONObject current=read();
+        String id=data.optString("theme","amethyste");
+        if(!id.matches("[a-z0-9_-]{1,34}"))throw new JSONException("Thème invalide");
+        JSONArray custom=data.optJSONArray("themes"),clean=new JSONArray();
+        if(custom!=null){
+            if(custom.length()>16)throw new JSONException("16 thèmes personnels maximum");
+            for(int i=0;i<custom.length();i++){
+                JSONObject entry=custom.getJSONObject(i);
+                String name=entry.getString("name").trim(),key=entry.getString("id");
+                if(!key.matches("user[0-9]{1,25}")||name.isEmpty()||name.length()>32)throw new JSONException("Nom de thème invalide");
+                clean.put(new JSONObject().put("id",key).put("name",name).put("palette",checkedPalette(entry.getJSONObject("palette"))));
+            }
+        }
+        current.put("theme",id).put("palette",checkedPalette(data.getJSONObject("palette")))
+                .put("themes",clean).put("motion",Core.clamp(data.optInt("motion",1),0,2));
+        prefs.edit().putString("settings",current.toString()).apply();
+    }
     private SecretKey key() throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
         if (!ks.containsAlias(ALIAS)) {

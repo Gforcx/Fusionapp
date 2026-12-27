@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
     private AlertDialog gateConfirmation;
     private Config config;
     private MusicController music;
+    private PlayerLibrary library;
     private TuyaClient tuya;
     private final RadioDirectory directory=new RadioDirectory();
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -100,7 +101,7 @@ public class MainActivity extends Activity {
         if(isPanelSettings()){SplitScreenService.onPanelState(true,isInMultiWindowMode());reportPanelDrawReady();}
     }
     @Override protected void onStop(){
-        visible=false;apps.cancel();SplitScreenService.unwatchConnection(autoStartCheck);main.removeCallbacks(tick);main.removeCallbacks(autoStartCheck);hideStartupCover();
+        visible=false;apps.cancel();if(library!=null)library.close();SplitScreenService.unwatchConnection(autoStartCheck);main.removeCallbacks(tick);main.removeCallbacks(autoStartCheck);hideStartupCover();
         if(gateConfirmation!=null){gateConfirmation.dismiss();gateConfirmation=null;}gateDialog=false;
         if(isPanelSettings()){panelVisualSequence++;SplitScreenService.onPanelReady(false);}
         if(isPanelSettings()&&!isFinishing()&&!isChangingConfigurations())SplitScreenService.onPanelState(false,isInMultiWindowMode());
@@ -111,6 +112,7 @@ public class MainActivity extends Activity {
         stopService(new Intent(this,OverlayService.class));
         if(isPanelSettings())SplitScreenService.onPanelState(true,isInMultiWindowMode());
         if(ready){
+            auxiliarySettings();
             boolean enabled=PlaybackSpectrum.enabled(this);
             emit("spectrumState",obj("enabled",enabled,"message",enabled?"Analyse du son activée sur les appareils compatibles.":"Animation liée à la lecture et à la pause."));
             pushState();emit("wazeState",overlaySnapshot());}
@@ -274,7 +276,7 @@ public class MainActivity extends Activity {
         String type=command.optString("type");JSONObject d=command.optJSONObject("data");if(d==null)d=new JSONObject();
         final JSONObject data=d;
         switch(type){
-            case "ready": ready=true;emit("settings",settingsForUi());emit("favorites",config.favorites());emit("weather",config.weather());emit("diagnostics",diagnostics());pushState();emit("wazeState",overlaySnapshot());main.postDelayed(this::showPendingPage,100);reportPanelDrawReady();if(pendingAutoMessage!=null){toast(pendingAutoMessage);pendingAutoMessage=null;}break;
+            case "ready": ready=true;auxiliarySettings();emit("settings",settingsForUi());emit("favorites",config.favorites());emit("weather",config.weather());emit("diagnostics",diagnostics());pushState();emit("wazeState",overlaySnapshot());main.postDelayed(this::showPendingPage,100);reportPanelDrawReady();if(pendingAutoMessage!=null){toast(pendingAutoMessage);pendingAutoMessage=null;}break;
             case "cockpitReady":cockpitReady=true;finishWaitingPanel(startupCover);break;
             case "settingsVisibility": settingsOpen=d.optBoolean("open");if(!settingsOpen)scheduleAutomaticSplit();break;
             case "saveSettings": config.save(d);
@@ -309,8 +311,32 @@ public class MainActivity extends Activity {
             case "apps": listApps(d.optString("purpose","open"));break;
             case "setHiddenApps":config.saveHiddenApps(d.getJSONArray("items"));break;
             case "appDrawer": apps.request(this,io,d.optInt("request"),this::emit);break;
+            case "mediaLibrary":
+                if(visible){if(library==null)library=new PlayerLibrary(this,music,this::emit);library.handle(d);}
+                break;
+            case "appearance":
+                config.appearance(d);
+                emit("appearance",d);
+                break;
+            case "keyboardSettings":
+                if(visible)startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));break;
+            case "keyboardPicker":
+                if(visible)getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker();break;
+            case "speedWarnings":
+                if(visible){
+                    if(speedEnabled())changeSpeed(false);
+                    else new AlertDialog.Builder(this).setTitle("Alerte visuelle de vitesse")
+                        .setMessage("Avec votre accord, RoadDeck compare localement la vitesse GPS à la limitation OpenStreetMap quand le panneau est affiché. Seule la zone approximative à charger est envoyée à overpass.private.coffee. La vitesse n’est pas envoyée. Les données peuvent manquer ou être erronées. Les panneaux routiers font foi.")
+                        .setNegativeButton("Annuler",null)
+                        .setPositiveButton("Activer",(dialog,which)->{
+                            if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)changeSpeed(true);
+                            else requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},57);
+                        }).show();
+                }
+                break;
             case "musicPlayers":apps.players(this,io,d.optInt("request"),this::emit,d.optBoolean("all"));break;
             case "selectPlayer":
+                if(library!=null)library.close();
                 if(!visible||isFinishing()||isDestroyed())break;
                 try{AppCatalogue.selectPlayer(this,config,music,d.optString("package"));}
                 finally{emit("settings",settingsForUi());pushState();}
@@ -348,6 +374,26 @@ public class MainActivity extends Activity {
             default:throw new IllegalArgumentException("Commande inconnue");
         }
     }
+    private boolean speedEnabled(){
+        return getSharedPreferences("roaddeck",0).getBoolean("speedWarnings",false)
+            &&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
+    }
+    private void changeSpeed(boolean yes){
+        getSharedPreferences("roaddeck",0).edit().putBoolean("speedWarnings",yes).apply();
+        auxiliarySettings();
+        if(!yes)toast("Alerte désactivée. La position précise est nécessaire.");
+    }
+    private void auxiliarySettings(){
+        ComponentName keyboard=new ComponentName(this,RoadKeysService.class);
+        boolean enabled=false,chosen=false;
+        try{
+            for(android.view.inputmethod.InputMethodInfo info:getSystemService(android.view.inputmethod.InputMethodManager.class).getEnabledInputMethodList())
+                if(keyboard.equals(info.getComponent()))enabled=true;
+            String value=Settings.Secure.getString(getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);
+            chosen=value!=null&&keyboard.equals(ComponentName.unflattenFromString(value));
+        }catch(RuntimeException ignored){}
+        emit("auxiliary",obj("speed",speedEnabled(),"keyboard",chosen?2:enabled?1:0));
+    }
     private void changeSpectrum(boolean enabled){
         PlaybackSpectrum.enable(this,enabled);
         emit("spectrumState",obj("enabled",enabled,"message",enabled?
@@ -355,6 +401,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==57)changeSpeed(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED);
         if(code==56)changeSpectrum(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED&&PlaybackSpectrum.granted(this));
     }
     private boolean installed(String pkg){return getPackageManager().getLaunchIntentForPackage(pkg)!=null;}

@@ -479,6 +479,15 @@ public final class SplitScreenAndroid10Test {
         assertTrue("Failed to save settings screenshot", device.takeScreenshot(
                 new File(evidenceDirectory(), "split-settings.png")));
 
+        tapPanelButton(settings,"themeTab","probe.interface");
+        await("Six ready to use themes",8000,()->readDomElement(settings,"pick-ambre").optBoolean("hit"));
+        saveScreen("themes");
+        tapPanelButton(settings,"pick-ambre","probe.amber");
+        await("Selected theme saved natively",6000,()->"ambre".equals(new Config(context).string("theme","")));
+        await("Amber in settings WebView",6000,()->"ambre".equals(readDomElement(settings,"pick-ambre").optString("theme")));
+        saveScreen("theme-amber");
+        tapPanelButton(settings,"pick-amethyste","probe.amethyst");
+        await("Amethyst restored",6000,()->"amethyste".equals(new Config(context).string("theme","")));
         // pressBack() waits for a content-change event, which need not accompany
         // activity closure. Check real key injection, then the actual lifecycle below.
         assertTrue("Android Back was not injected", device.pressKeyCode(KeyEvent.KEYCODE_BACK));
@@ -491,6 +500,7 @@ public final class SplitScreenAndroid10Test {
         assertFourCorners(navigation, 1);
 
         inspectCockpit(panel,navigation,panelTask);
+        KeyboardCheck.verify(device,automation,navigation,evidenceDirectory());
         panel=awaitActivity(SidePanelActivity.class,10000);
         tapPanelButton(panel, "closeButton", "Fermer le panneau");
         await("pair closed and navigation restored full screen", 25000, () -> {
@@ -1108,6 +1118,7 @@ public final class SplitScreenAndroid10Test {
                 + "var f=document.getElementById('cockpitPanel'),m=document.getElementById('mediaCard'),bg=document.getElementById('albumBackdrop');"
                 + "try{o.cockpitReady=!!(f&&f.contentDocument.querySelector('#appsButton').getBoundingClientRect().width>0);}catch(ignore){}"
                 + "o.artReady=!!(m&&m.classList.contains('has-art')&&bg&&bg.complete&&bg.naturalWidth>0);"
+                + "o.theme=document.documentElement.dataset.theme;"
                 + "o.artPlaying=!!(m&&m.classList.contains('playing'));"
                 + "var group=document.querySelector('[data-expanded]');o.expanded=group?group.getAttribute('data-expanded'):'';"
                 + "if("+JSONObject.quote(id)+"==='fixturePlayer'){e=document.querySelector('#playerList button[data-package=\"fr.roaddeck.playerfixture\"]');"

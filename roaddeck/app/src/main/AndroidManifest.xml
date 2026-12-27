@@ -10,7 +10,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <queries>
+        <intent><action android:name="android.intent.action.SEARCH"/></intent>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.APP_MUSIC"/></intent>
         <intent><action android:name="android.intent.action.VIEW"/><data android:mimeType="audio/*"/></intent>
         <intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/></intent>
@@ -55,6 +59,11 @@
         <service android:name=".MediaAccessService" android:label="RoadDeck — commandes musicales"
             android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <service android:name=".RoadKeysService" android:label="RoadDeck AZERTY"
+            android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">
+            <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/road_keys"/>
         </service>
         <service android:name=".RadioService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
     </application>

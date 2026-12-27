@@ -9,7 +9,9 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -39,6 +41,7 @@ public final class FixtureNavigationActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
         root.setId(R.id.navigation_root);
+        root.setFocusableInTouchMode(true);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         root.setBackgroundColor(0xff11334b);
         root.addView(new Grid(), new FrameLayout.LayoutParams(-1, -1));
@@ -52,7 +55,20 @@ public final class FixtureNavigationActivity extends Activity {
         legend.addView(title);
         legend.addView(label("Application factice pour les tests RoadDeck.\nAucune carte ni navigation Waze.", 13));
         dimensions = label("", 14);
+        dimensions.setId(R.id.map_dimensions);
         legend.addView(dimensions);
+        EditText destination = new EditText(this);
+        destination.setId(R.id.destination);
+        destination.setHint("Rechercher une destination");
+        destination.setSingleLine(true);
+        destination.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        destination.setOnEditorActionListener((field, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            title.setText("Recherche · " + field.getText());
+            root.requestFocus();
+            return true;
+        });
+        legend.addView(destination, new LinearLayout.LayoutParams(dp(292), dp(54)));
         FrameLayout.LayoutParams center = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
         center.setMargins(dp(8), dp(76), dp(8), dp(76));
         root.addView(legend, center);
@@ -76,6 +92,7 @@ public final class FixtureNavigationActivity extends Activity {
         }
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateDimensions());
         setContentView(root);
+        root.requestFocus();
         immersive();
     }
 

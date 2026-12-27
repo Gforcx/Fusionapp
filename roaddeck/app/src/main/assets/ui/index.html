@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'">
-<title>RoadDeck</title><link rel="stylesheet" href="style.css"></head>
+<title>RoadDeck</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="themes.css"><link rel="stylesheet" href="appearance.css"></head>
 <body>
 <div id="cockpit" hidden>
     <section id="navigationPane" aria-label="Navigation Waze">
@@ -26,7 +26,7 @@
         <header><h2 id="dialogTitle">Réglages</h2><button class="close" data-act="close" aria-label="Fermer">✕</button></header>
         <div id="settingsLayout" class="settings-layout">
             <nav id="settingsNav" aria-label="Catégories de réglages">
-                <button data-section="general" class="active">Général</button><button data-section="waze">Waze</button>
+                <button data-section="general" class="active">Général</button><button data-section="waze">Waze</button><button id="themeTab" data-section="interface">Interface</button>
                 <button data-section="music">Musique</button><button data-section="radio">Radio Internet</button>
                 <button data-section="gate">Portail Tuya</button><button data-section="weather">Météo</button><button data-section="about">Informations</button>
             </nav>
@@ -39,9 +39,33 @@
                     <p class="note">Vous pouvez régler la reprise du dernier lecteur dans Musique. Choisissez votre ville dans Météo.</p>
                     <div class="actions"><button type="button" data-act="apps">Applications</button><button type="button" data-act="wifiSettings">Wi-Fi</button><button type="button" data-act="bluetoothSettings">Bluetooth</button><button type="button" data-act="androidSettings">Réglages Android</button></div>
                 </section>
+                <section id="appearancePage" data-page="interface" hidden>
+                    <h3>Couleurs de l’interface</h3>
+                    <div id="palettes"></div><small id="themeReport"></small>
+                    <div class="actions"><button type="button" id="newTheme">＋ Créer un thème</button><button type="button" id="editTheme" hidden>Modifier</button></div>
+                    <div id="themeEditor" hidden>
+                        <label>Nom du thème<input id="themeName" maxlength="32" autocomplete="off"></label>
+                        <div id="themeSlots"></div>
+                        <div id="colorTray"></div>
+                        <label>Couleur au format hexadécimal<input id="hexColor" maxlength="7" placeholder="#CBA6FF" autocomplete="off" spellcheck="false"></label>
+                        <div id="paintPreview"><b>Chevrolet Aveo</b><span>Ma musique</span><strong>▶</strong></div>
+                        <p id="themeHelp" role="status" class="note"></p>
+                        <div class="actions"><button type="button" class="primary" id="saveTheme">Enregistrer le thème</button><button type="button" id="cancelTheme">Annuler</button><button type="button" id="deleteTheme">Supprimer</button></div>
+                    </div>
+                    <h3>Animation de la jaquette</h3>
+                    <div id="motionOptions"><button type="button" id="motion0">Fixe</button><button type="button" id="motion1">Douce</button><button type="button" id="motion2">Dynamique</button></div>
+                    <p class="note">Activez le spectre audio dans Musique pour réagir aux basses. Les thèmes et l’intensité sont enregistrés dès la sélection.</p>
+                    <h3>Alerte de vitesse</h3>
+                    <div class="actions"><button id="speedToggle" type="button" data-act="speedWarnings">Activer l’alerte visuelle</button></div>
+                    <p class="note">La teinte rouge pulse en silence lorsque la vitesse GPS dépasse une limitation identifiée. L’alerte est indicative. Les panneaux routiers font foi. Données © contributeurs OpenStreetMap, ODbL · openstreetmap.org/copyright</p>
+                </section>
                 <section data-page="waze" hidden>
                     <h3>Waze réduit à gauche · commandes à droite</h3>
                     <p>Android attribue une partie de l’écran à Waze et l’autre à RoadDeck. Waze adapte sa carte à la fenêtre gérée par Android.</p>
+                    <h3>Clavier à droite</h3>
+                    <p id="keyboardInfo" class="note">Activez le clavier RoadDeck AZERTY dans Android, puis sélectionnez-le.</p>
+                    <div class="actions"><button type="button" data-act="keyboardSettings">1 · Activer le clavier</button><button type="button" data-act="keyboardPicker">2 · Choisir le clavier</button></div>
+                    <p class="note">Pour la recherche de Waze en écran partagé. La touche Retour le ferme. RoadDeck ne conserve ni ne transmet les touches saisies. Vous pouvez revenir au clavier habituel à tout moment.</p>
                     <input type="hidden" name="wazeMode" value="split">
                     <label class="check"><input type="checkbox" name="splitAutoStart">Ouvrir Waze au démarrage</label>
                     <p class="note">Le panneau de conduite s’affiche dès l’ouverture. RoadDeck attend la connexion de l’assistant puis lance le partage automatiquement. Vous pouvez annuler la mise en place.</p>
@@ -120,4 +144,4 @@
         </div>
     </section>
 </div>
-</main><script src="app.js"></script></body></html>
+</main><script src="appearance.js"></script><script src="app.js"></script></body></html>

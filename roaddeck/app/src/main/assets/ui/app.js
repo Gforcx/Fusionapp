@@ -54,7 +54,7 @@
     }
     function panelPreferences(){
         const s=state.settings;
-        return {musicPackage:s.musicPackage,musicName:s.musicName,splitFrame:s.splitFrame,radioBuffer:s.radioBuffer,weatherCity:s.weatherCity,hiddenApps:s.hiddenApps};
+        return {theme:s.theme,palette:s.palette,motion:s.motion,musicPackage:s.musicPackage,musicName:s.musicName,splitFrame:s.splitFrame,radioBuffer:s.radioBuffer,weatherCity:s.weatherCity,hiddenApps:s.hiddenApps};
     }
     function syncPanel(){
         relay('settings',panelPreferences());relay('favorites',state.favorites);
@@ -78,7 +78,7 @@
                     send('setHiddenApps',{items:state.settings.hiddenApps});
                 }
                 break;
-            case 'musicPlayers':case 'selectPlayer':case 'appDrawer':case 'openApp':
+            case 'mediaLibrary':case 'musicPlayers':case 'selectPlayer':case 'appDrawer':case 'openApp':
             case 'wazeSetup':case 'openMusic':case 'media':case 'gate':case 'favorite':
             case 'radioPlay':case 'androidSettings':send(type,data);break;
         }
@@ -123,9 +123,11 @@
         for(const page of document.querySelectorAll('[data-page]'))page.hidden=page.dataset.page!==section;
         for(const btn of document.querySelectorAll('[data-section]'))btn.classList.toggle('active',btn.dataset.section===section);
         document.querySelector('.settings-content').scrollTop=0;
+        if(window.RoadDeckThemes&&section!=='interface')window.RoadDeckThemes.cancel();
         if(section==='about'&&native)send('diagnostics');
     }
     function closeOverlay() {
+        if(window.RoadDeckThemes&&window.RoadDeckThemes.cancel())return;
         state.radioRequest++;state.cityRequest++;
         if(panelSettings) {
             if(state.overlay&&state.overlay!=='settings') {openSettings(state.pickerReturn||state.section||'general');return;}
@@ -232,7 +234,7 @@
         clearSecret:()=>{send('saveSettings',{clearSecret:true});},
         weatherRefresh:()=>{if(saveSettings())send('weatherRefresh');}
     };
-    for(const type of ['wazeSetup','wazeBack','spectrum','systemBars','appInfo','notificationAccess','permissions','notificationPermission','defaultLauncher','androidSettings','wifiSettings','bluetoothSettings','diagnostics','copyDiagnostics','openMusic','openTuya'])actions[type]=()=>send(type);
+    for(const type of ['wazeSetup','wazeBack','spectrum','speedWarnings','keyboardSettings','keyboardPicker','systemBars','appInfo','notificationAccess','permissions','notificationPermission','defaultLauncher','androidSettings','wifiSettings','bluetoothSettings','diagnostics','copyDiagnostics','openMusic','openTuya'])actions[type]=()=>send(type);
     document.addEventListener('click',event=>{
         const section=event.target.closest('[data-section]');
         if(section){openSettings(section.dataset.section);return;}
@@ -253,13 +255,20 @@
         receive:message=>{
             const data=message.data||{};
             switch(message.type){
+                case 'auxiliary':
+                    setText('speedToggle',data.speed?'Désactiver l’alerte visuelle':'Activer l’alerte visuelle');
+                    setText('keyboardInfo',['Activez RoadDeck AZERTY dans Android, puis sélectionnez-le.','Clavier activé. Choisissez RoadDeck AZERTY.','RoadDeck AZERTY est sélectionné.'][data.keyboard]||'');
+                    break;
+                case 'appearance':
+                    Object.assign(state.settings,data);relay('settings',panelPreferences());break;
+                case 'mediaLibrary':relay('mediaLibrary',data);break;
                 case 'spectrumState':
                     state.settings.audioSpectrum=!!data.enabled;
                     setText('spectrumToggle',data.enabled?'Désactiver le spectre audio':'Activer le spectre audio');
                     setText('spectrumInfo',data.message);
                     break;
                 case 'settings':
-                    state.settings={...state.settings,...data};fillSettings();relay('settings',panelPreferences());
+                    state.settings={...state.settings,...data};if(window.RoadDeckThemes)window.RoadDeckThemes.restore(state.settings);fillSettings();relay('settings',panelPreferences());
                     state.initialized=true; // Automatic startup belongs to the native activity lifecycle.
                     break;
                 case 'saved': $('settingsForm').elements.tuyaSecret.value='';$('saveStatus').textContent=data.message||'Enregistré';notify(data.message);break;
@@ -327,6 +336,11 @@
             }
         }
     };
+    if(window.RoadDeckThemes)window.RoadDeckThemes.editor(data=>{
+        Object.assign(state.settings,data);
+        relay('settings',panelPreferences());
+        if(native)send('appearance',data);
+    });
     addEventListener('resize',layout);layout();fillSettings();
     if(panelSettings)openSettings('general');
     else {
