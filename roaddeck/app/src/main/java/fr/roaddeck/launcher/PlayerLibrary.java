@@ -43,7 +43,7 @@ final class PlayerLibrary {
         }
     }
     private final Map<String,Entry> entries=new LinkedHashMap<String,Entry>(128,.75f,true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Entry> eldest){return size()>2048;}
+        @Override protected boolean removeEldestEntry(Map.Entry<String,PlayerLibrary.Entry> eldest){return size()>2048;}
     };
     // Keep an explicit breadcrumb stack; paging large provider responses cannot
     // evict a parent used by the Back button. Never retain entire media objects.
