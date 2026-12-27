@@ -501,6 +501,7 @@ public final class SplitScreenService extends AccessibilityService {
         if (observed.divider && !observed.keyguardLocked && !observed.focusedSystemWindow
                 && (observed.wazeFocused || observed.panelFocused)
                 && measuredPair(observed).arrangement == SplitGeometry.WAZE_LEFT) {
+            swapUsed=getSharedPreferences("roaddeck",MODE_PRIVATE).getBoolean("rightPrimary",false);
             panelVisible = panelMultiWindow = panelReady = true;
             latest = observed;
             phase = Phase.RUNNING;
@@ -625,7 +626,135 @@ public final class SplitScreenService extends AccessibilityService {
         signalConnectionChange();
     }
 
+    // Track only a specific launch from a visible split panel. No background
+    // relaunch at boot, no action on arbitrary packages or private window content.
+    private enum External { CHECK, UNDOCK, DOCK, SHOW_MAP, FOCUS, PAIRED }
+    private External external;
+    private Intent requestedApp;
+    private long externalLimit,externalSampleAt;
+    private String externalSample;
+    private boolean refocused;
+    static void openingOnRight(Activity host, Intent intent){
+        SplitScreenService service=instance;
+        if(service==null||!service.swapUsed||service.phase!=Phase.RUNNING||!(host instanceof SidePanelActivity)
+                ||!host.isInMultiWindowMode()||intent.getComponent()==null)return;
+        service.requestedApp=new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        service.refocused=false;
+        service.externalStep(External.CHECK,10000);
+    }
+    private void externalStep(External step,long timeout){
+        external=step;
+        externalLimit=SystemClock.uptimeMillis()+timeout;
+        externalSample=null;
+        Log.i(TAG,"right pane "+step);
+        if(step!=External.PAIRED)enqueue(190);
+    }
+    private void stopExternal(){
+        external=null;requestedApp=null;externalSample=null;
+    }
+    private boolean externalStable(String sample){
+        long now=SystemClock.uptimeMillis();
+        if(!sample.equals(externalSample)){
+            externalSample=sample;externalSampleAt=now;enqueue(210);return false;
+        }
+        if(now-externalSampleAt<165){enqueue(190);return false;}
+        return true;
+    }
+    private boolean externalToggle(){
+        try{return performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN);}
+        catch(RuntimeException ignored){return false;}
+    }
+    private boolean placeExternal(Observation o,long now){
+        if(external==null||requestedApp==null)return false;
+        if(o.keyguardLocked||now>externalLimit&&external!=External.PAIRED){
+            stopExternal();return false;
+        }
+        String owner=o.foregroundOtherPackage;
+        boolean target=requestedApp.getComponent().getPackageName().equals(owner);
+        boolean chooser="com.android.systemui".equals(owner)||"com.android.launcher3".equals(owner)
+                ||"com.google.android.apps.nexuslauncher".equals(owner);
+        if(!owner.isEmpty()&&!target&&!(chooser&&(external==External.DOCK||external==External.UNDOCK))){
+            stopExternal();return false;
+        }
+        if(o.focusedSystemWindow||o.unknownForeground||o.inputMethodVisible){
+            if(external!=External.PAIRED)enqueue(260);
+            return false;
+        }
+        int width=o.screenWidth,height=o.screenHeight;
+        boolean right=o.divider&&SplitGeometry.pair(o.waze,o.other,width,height,maximumGap()).arrangement==SplitGeometry.WAZE_LEFT;
+        boolean wrong=o.divider&&target&&o.waze==null
+                &&SplitGeometry.pair(o.other,o.panel,width,height,maximumGap()).arrangement==SplitGeometry.WAZE_LEFT;
+        if(external==External.PAIRED){
+            if(confirmedPair(o)){stopExternal();return false;}
+            // Back may finish the primary task on API 29. Restore the existing
+            // panel only if the other app has gone and Waze is the sole foreground app.
+            if(o.other==null&&o.wazeFocused&&SplitGeometry.fullWidth(o.waze,width,height)&&!o.divider){
+                if(!externalStable("restore"))return true;
+                stopExternal();
+                requestStartedAt=now;overallDeadline=now+47000;
+                if(swapUsed){
+                    enter(Phase.WAIT_PANEL_FULL,12000,"Retour au panneau de droite…");
+                    launchPanel();
+                }else{
+                    enter(Phase.WAIT_DOCK_WAZE,18000,"Retour au panneau de droite…");
+                    toggleForFocused(WAZE);
+                }
+                return true;
+            }
+            externalSample=null;
+            return false;
+        }
+        if(right&&target){externalStep(External.PAIRED,0);return false;}
+        if(external==External.CHECK&&!wrong){enqueue(250);return false;}
+        active=false;removeSeam();
+        if(systemBarMask!=null)systemBarMask.hide();
+        message="Placement de l’application à droite…";
+        try{
+            switch(external){
+                case CHECK:
+                    if(!swapUsed){stopExternal();return false;}
+                    if(externalStable("wrong")){
+                        Observation current=observe();
+                        if(!current.divider||current.waze!=null||current.panel==null||
+                                !owner.equals(current.foregroundOtherPackage)||!externalToggle()){
+                            stopExternal();return false;
+                        }
+                        externalStep(External.UNDOCK,12500);
+                    }
+                    break;
+                case UNDOCK:
+                    if(!o.divider&&target&&SplitGeometry.fullWidth(o.other,width,height)&&externalStable("full")){
+                        Observation current=observe();
+                        if(current.divider||!owner.equals(current.foregroundOtherPackage)||!externalToggle()){
+                            stopExternal();return false;
+                        }
+                        externalStep(External.DOCK,17000);
+                    }else if(!o.divider&&o.panelFocused&&!refocused&&externalStable("panel")){
+                        refocused=true;startActivity(new Intent(requestedApp));
+                    }
+                    break;
+                case DOCK:
+                    if(o.divider&&SplitGeometry.dockTransition(o.other,width,height)
+                            &&!SplitGeometry.onLeft(o.other,width)&&externalStable("right")){
+                        externalStep(External.SHOW_MAP,11000);
+                        if(!right)launchWaze();
+                    }
+                    break;
+                case SHOW_MAP:
+                    if(right&&o.wazeFocused&&externalStable("map")){
+                        externalStep(External.FOCUS,8000);
+                        startActivity(new Intent(requestedApp).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                    }
+                    break;
+                default:break;
+            }
+        }catch(RuntimeException refused){stopExternal();return false;}
+        enqueue(200);
+        return true;
+    }
+
     private boolean startPair(Activity activity) {
+        stopExternal();
         previewUntil = 0;
         if (pending() && !"unavailable".equals(splitActionAvailability)) return true;
         failureStage = "";
@@ -916,6 +1045,7 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     private void startClose() {
+        stopExternal();
         removeStartup();
         if (systemBarMask != null) systemBarMask.hide();
         previewUntil = 0;
@@ -1046,6 +1176,7 @@ public final class SplitScreenService extends AccessibilityService {
             case WAIT_PAIR:
                 if (stable(confirmedPair(latest), latest)) {
                     Log.i(TAG, "verified pair " + diagnosticLine());
+                    getSharedPreferences("roaddeck",MODE_PRIVATE).edit().putBoolean("rightPrimary",swapUsed).apply();
                     phase = Phase.RUNNING;
                     active = true;
                     lastGoodPairAt = now;
@@ -1054,6 +1185,7 @@ public final class SplitScreenService extends AccessibilityService {
                 }
                 break;
             case RUNNING:
+                if(placeExternal(latest,now)){publish();return;}
                 boolean good = confirmedPair(latest);
                 active = good;
                 if (good) {
@@ -1339,6 +1471,8 @@ public final class SplitScreenService extends AccessibilityService {
                         requestWindowOwner(window);
                         continue;
                     }
+                    if (requestedApp!=null&&requestedApp.getComponent().getPackageName().equals(packageName)
+                            && (observation.other==null||box.area()>observation.other.area()))observation.other=box;
                     if (WAZE.equals(packageName)
                             && (observation.waze == null || box.area() > observation.waze.area())) {
                         observation.waze = box;
@@ -1889,7 +2023,7 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     private static final class Observation {
-        SplitGeometry.Box waze, panel;
+        SplitGeometry.Box waze, panel, other;
         boolean divider, wazeFocused, panelFocused, decorationObstructed;
         boolean inputMethodVisible, focusedSystemWindow, keyguardLocked, unknownForeground;
         String foregroundOtherPackage = "";

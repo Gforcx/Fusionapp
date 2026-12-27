@@ -296,12 +296,21 @@ public final class SplitScreenAndroid10Test {
                 assertNotNull("Player search field",device.wait(Until.findObject(By.res(PLAYER,"search")),5000));
                 SystemClock.sleep(550);
                 player=awaitWindow(PLAYER,4000);
-                Rect map=awaitWindow(NAVIGATION,5000);
+                saveScreen(i==0?"external-warm-location":"external-cold-location");
+                android.util.Log.i("SplitScreenAndroid10Test","external player="+player+" map="+windowBounds(NAVIGATION)+" roaddeck="+windowBounds(ROADDECK));
+                await("Waze left and focused player right",48000,()->{
+                    Rect app=windowBounds(PLAYER),nav=windowBounds(NAVIGATION);
+                    return app!=null&&nav!=null&&app.left>=nav.right-2&&PLAYER.equals(device.getCurrentPackageName());
+                });
+                SystemClock.sleep(500);
+                player=awaitWindow(PLAYER,6000);
+                Rect map=awaitWindow(NAVIGATION,12000);
                 assertRectNear("Opening the music player must preserve Waze",navigation,map);
                 assertSideBySide(map,player);
                 saveScreen(i==0?"player-right-warm":"player-right-cold");
                 assertTrue("Android Back from the player",device.pressKeyCode(KeyEvent.KEYCODE_BACK));
-                await("Back restores the dashboard",12000,()->windowBounds(PLAYER)==null&&windowBounds(ROADDECK)!=null);
+                await("Back restores the dashboard",49000,()->windowBounds(PLAYER)==null&&windowBounds(ROADDECK)!=null
+                        &&windowBounds(NAVIGATION)!=null&&snapshot().optBoolean("active"));
                 assertEquals(panelTask,taskId(awaitActivity(SidePanelActivity.class,10000)));
                 assertRectNear("Waze remains after returning",navigation,awaitWindow(NAVIGATION,5000));
                 await("decoration recovered",10000,()->snapshot().optBoolean("frameVisible")&&snapshot().optBoolean("active"));
@@ -611,7 +620,7 @@ public final class SplitScreenAndroid10Test {
             });
             assertTrue("Save unavailable-navigation recovery", device.takeScreenshot(
                     new File(evidenceDirectory(), "startup-waze-unavailable.png")));
-            await("launcher button remains usable after failed precondition", 10000, () -> {
+            await("launcher button remains usable after failed precondition", 25000, () -> {
                 JSONObject page = readDomElement(main, "launchWaze");
                 return page.optBoolean("visible") && page.optBoolean("hit") && page.optBoolean("visualStateReady");
             });

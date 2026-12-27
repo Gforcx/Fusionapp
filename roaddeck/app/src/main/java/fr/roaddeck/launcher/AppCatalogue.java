@@ -124,6 +124,12 @@ final class AppCatalogue {
         // or LAUNCH_ADJACENT: the adjacent pane is precisely the Waze map.
         Intent local=launcher().setComponent(match);
         if(!host.isInMultiWindowMode())local.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        host.startActivity(local);
+        if(host.isInMultiWindowMode()){
+            // Keep the caller as the explicit return destination. Do not copy
+            // the launcher's NEW_TASK or request an adjacent task (the map).
+            // No content is requested from or read out of the selected app.
+            SplitScreenService.openingOnRight(host,local);
+            host.startActivityForResult(local,7712);
+        } else host.startActivity(local);
     }
 }
