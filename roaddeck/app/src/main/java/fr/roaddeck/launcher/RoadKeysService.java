@@ -48,7 +48,7 @@ public final class RoadKeysService extends InputMethodService {
     private boolean showing, closing, accents, shift, switching;
     private float unit;
     private int gap;
-    private long placementDeadline;
+    private long placementDeadline, dismissUntil;
 
     @Override public boolean onEvaluateFullscreenMode() { return false; }
     @Override public boolean onEvaluateInputViewShown() { return true; }
@@ -119,6 +119,14 @@ public final class RoadKeysService extends InputMethodService {
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         reset();
+        // An editor action can move focus to a non-editor before Android
+        // delivers the pending hide. Never select another system keyboard
+        // because of that transient, empty input connection.
+        if (noEditor(info) || ("com.waze".equals(info.packageName)
+                && SystemClock.uptimeMillis() < dismissUntil)) {
+            requestHideSelf(0);
+            return;
+        }
         if (!accepts(info)) {
             main.post(this::regularKeyboard);
             return;
@@ -129,6 +137,11 @@ public final class RoadKeysService extends InputMethodService {
         // invisible while the coordinator verifies the replacement.
         placementDeadline = SystemClock.uptimeMillis() + 700;
         layoutCheck.run();
+    }
+
+    private static boolean noEditor(EditorInfo info) {
+        return info == null || info.packageName == null
+                || (info.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_NULL;
     }
 
     private final Runnable layoutCheck = new Runnable() {
@@ -283,6 +296,7 @@ public final class RoadKeysService extends InputMethodService {
         InputConnection input = destination();
         if (input == null) return;
         int action = getCurrentInputEditorInfo().imeOptions & EditorInfo.IME_MASK_ACTION;
+        dismissUntil = SystemClock.uptimeMillis() + 380;
         if (action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED
                 || !input.performEditorAction(action)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
         closeBoard();
@@ -314,6 +328,12 @@ public final class RoadKeysService extends InputMethodService {
         switching = true;
         showing = false;
         board.setVisibility(View.INVISIBLE);
+        EditorInfo info=getCurrentInputEditorInfo();
+        if (noEditor(info) || ("com.waze".equals(info.packageName)
+                && SystemClock.uptimeMillis() < dismissUntil)) {
+            requestHideSelf(0);
+            return;
+        }
         try {
             if (Build.VERSION.SDK_INT >= 28) {
                 if (switchToPreviousInputMethod()) return;
