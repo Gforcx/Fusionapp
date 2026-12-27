@@ -103,6 +103,19 @@ public final class MusicStartupAndroidTest {
         assertCover(paused);
         evidence("music-session.json",paused,"session-play-once-and-pause");
     }
+    @Test public void bufferingDoesNotReportPlayingOrTriggerAnotherPlay() throws Exception {
+        config.save(new JSONObject().put("musicPackage",PLAYER).put("musicName","Lecteur de test"));
+        fixture("BUFFERING");
+        await("a buffering media session",()->music.snapshot().optBoolean("active"));
+        instrumentation.runOnMainSync(()->startup.start(music));
+        SystemClock.sleep(900);
+        assertTrue("Start must still be waiting for playback",startup.waitingForPlayback());
+        assertFalse("Buffering is not playing",startup.playbackConfirmed());
+        assertEquals("Lecture 0",music.snapshot().optString("title"));
+        fixture("PLAYING");
+        await("actual STATE_PLAYING releases the wait",()->!startup.waitingForPlayback()&&startup.playbackConfirmed());
+        assertEquals("Already buffering: must not send redundant PLAY","Lecture 0",music.snapshot().optString("title"));
+    }
     @Test public void absentSessionUsesOnlyPlayerSpecificPlayReceiver() throws Exception {
         config.save(new JSONObject().put("musicPackage",PLAYER).put("musicName","Lecteur de test"));
         assertEquals(PLAYER,music.targetPackage());

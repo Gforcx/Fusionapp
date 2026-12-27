@@ -91,8 +91,8 @@ final class SystemBarMask {
         error = "";
         try {
             for (SplitGeometry.Box box : requested) {
-                boolean top = box.left == 0 && box.top == 0 && box.right == screenWidth;
-                View view = top ? (signalView = new NetworkSignalView(context)) : new View(context);
+                boolean topBand = box.left == 0 && box.top == 0 && box.right == screenWidth;
+                View view = topBand ? (signalView = new NetworkSignalView(context)) : new View(context);
                 view.setBackgroundColor(COLOR);
                 view.setAlpha(0f);
                 view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);

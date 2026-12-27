@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
                     if(autoEntryPending&&startupCover==waiting&&visible&&!SplitScreenService.isConnected()){
                         presentWaitingPanel();
                     }
-                },3200);
+                },12000);
             }else{presentWaitingPanel();}
             return;
         }

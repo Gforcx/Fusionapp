@@ -25,6 +25,8 @@ with sync_playwright() as p:
         html=(A/'overlay.html').read_text()
         html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',html)
         html=html.replace('<link rel="stylesheet" href="overlay.css">','<style>'+(A/'overlay.css').read_text()+'</style>')
+        html=html.replace('<link rel="stylesheet" href="weatherScene.css">','<style>'+(A/'weatherScene.css').read_text()+'</style>')
+        html=html.replace('<script src="weatherScene.js"></script>','<script>'+(A/'weatherScene.js').read_text()+'</script>')
         js=(A/'overlay.js').read_text().replace("'cover.webp'",repr('data:image/webp;base64,'+base64.b64encode((A/'cover.webp').read_bytes()).decode()))
         html=html.replace('<script src="overlay.js"></script>','<script>'+js+'</script>')
         html=html.replace('src="cover.webp"','src="data:image/webp;base64,'+base64.b64encode((A/'cover.webp').read_bytes()).decode()+'"')
@@ -35,7 +37,7 @@ with sync_playwright() as p:
         check(page.evaluate('calls[0].type')=='ready','Initial native handshake')
         check(page.locator('.media').count()==1,'Only one media tile')
         check(not errors,f'No JS errors {width}x{height}')
-        for selector in ['#settings','#musicTab','#radioTab','#playButton','#gateButton','.weather','#hideButton','#closeButton']:
+        for selector in ['#settings','#musicTab','#radioTab','#playButton','#gateSummary','#appsButton','#weatherSummary','#hideButton','#closeButton']:
             b=page.locator(selector).bounding_box()
             check(b is not None and b['x']>=-1 and b['y']>=-1 and b['x']+b['width']<=width+1 and b['y']+b['height']<=height+1,f'{selector} within {width}x{height}: {b}')
         page.locator('#radioTab').click()
@@ -73,6 +75,8 @@ with sync_playwright() as p:
     check(page.evaluate('calls.at(-1).type')=='radioPlay','Favourite selection')
     check(page.evaluate('calls.at(-1).data.url')=='https://example.org/audio.mp3','Correct favourite URL')
     check(not page.locator('#stations').is_visible(),'Favourite picker closes')
+    page.locator('#gateSummary').click()
+    check(not page.evaluate('calls.some(x=>x.type==="gate")'),'Expanding does not operate the gate')
     page.locator('#gateButton').click()
     check(page.evaluate('calls.at(-1).type')=='gate','Gate button requests confirmation, not hardcoded cloud command')
     page.evaluate('RoadDeckOverlay.receive({type:"gateConfirm",data:{token:"test-confirmation-token"}})')

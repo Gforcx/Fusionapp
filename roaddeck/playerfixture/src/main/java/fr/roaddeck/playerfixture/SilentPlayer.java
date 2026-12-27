@@ -12,19 +12,19 @@ import android.view.KeyEvent;
 public final class SilentPlayer extends BroadcastReceiver {
     private static MediaSession session;
     private static int plays;
-    private static boolean uriOnly;
+    private static boolean uriOnly,buffering;
     private static final String PREFIX="fr.roaddeck.playerfixture.";
     @Override public void onReceive(Context context,Intent intent) {
         String action=intent.getAction();
         if((PREFIX+"RESET").equals(action)) {
             if(session!=null)session.release();
-            session=null;plays=0;return;
+            session=null;plays=0;buffering=false;return;
         }
         boolean play=Intent.ACTION_MEDIA_BUTTON.equals(action);
         if(play) {
             KeyEvent key=intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
             if(key==null || key.getKeyCode()!=KeyEvent.KEYCODE_MEDIA_PLAY || key.getAction()!=KeyEvent.ACTION_DOWN)return;
-        }else if(!(PREFIX+"PLAYING").equals(action) && !(PREFIX+"PAUSED").equals(action))return;
+        }else if(!(PREFIX+"PLAYING").equals(action) && !(PREFIX+"PAUSED").equals(action) && !(PREFIX+"BUFFERING").equals(action))return;
         if(session==null) {
             uriOnly=play;
             session=new MediaSession(context.getApplicationContext(),"RoadDeckSilentFixture");
@@ -34,6 +34,7 @@ public final class SilentPlayer extends BroadcastReceiver {
             });
             session.setActive(true);
         }
+        buffering=(PREFIX+"BUFFERING").equals(action);
         if(play)plays++;
         update(play || (PREFIX+"PLAYING").equals(action));
     }
@@ -46,6 +47,6 @@ public final class SilentPlayer extends BroadcastReceiver {
         session.setMetadata(metadata.build());
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE)
-                .setState(playing?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,32100L,playing?1f:0f).build());
+                .setState(buffering?PlaybackState.STATE_BUFFERING:playing?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,32100L,playing?1f:0f).build());
     }
 }
