@@ -966,6 +966,13 @@ public final class SplitScreenAndroid10Test {
             double top=time.optDouble("nativeY",-1)+time.optDouble("top",-1)*time.optDouble("dpr",1);
             return time.optBoolean("visible") && top>=content.top;
         });
+        await("Settings button entirely above the bottom mask",8000,()->{
+            JSONObject button=readDomElement(dashboard,"settings");
+            double bottom=button.optDouble("nativeY",-1)+
+                    (button.optDouble("top",-1)+button.optDouble("height",-1))*button.optDouble("dpr",1);
+            return button.optBoolean("visible") && button.optBoolean("hit")
+                    && button.optDouble("height",0)>0 && bottom<=content.bottom+1;
+        });
         writeNamedState("system-bars-masked.json", "actual screenshot confirms opaque dark pixels inside the measured Android strips");
         Rect touched = bands.get(0);
         clearAutomationNodeCache();
