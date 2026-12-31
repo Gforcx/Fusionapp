@@ -27,13 +27,22 @@ public final class MediaAccessService extends NotificationListenerService {
     @Override public void onListenerConnected() {
         super.onListenerConnected();
         detach();
-        connected=true;
         music=new MusicController(this,new Config(this));
-        manager=getSystemService(MediaSessionManager.class);
+        registerMediaSessions(0);
+    }
+    private void registerMediaSessions(int attempt) {
         try {
+            manager=getSystemService(MediaSessionManager.class);
             manager.addOnActiveSessionsChangedListener(changed,new ComponentName(this,MediaAccessService.class),main);
+            connected=true;
             refresh(music.sessions());
-        }catch(RuntimeException ignored){detach();}
+        }catch(RuntimeException unavailable){
+            // During boot the notification listener can connect before the media
+            // service is ready. Retry just that registration, never a permission.
+            detach();
+            if(attempt<3 && music.authorized())
+                main.postDelayed(()->registerMediaSessions(attempt+1),750L<<attempt);
+        }
     }
     private void refresh(List<MediaController> sessions) {
         if(!connected || sessions==null)return;
@@ -77,6 +86,7 @@ public final class MediaAccessService extends NotificationListenerService {
         if(watch!=null)try{watch.controller.unregisterCallback(watch);}catch(RuntimeException ignored){}
     }
     private void detach() {
+        main.removeCallbacksAndMessages(null);
         connected=false;
         if(manager!=null)try{manager.removeOnActiveSessionsChangedListener(changed);}catch(RuntimeException ignored){}
         manager=null;
@@ -85,9 +95,7 @@ public final class MediaAccessService extends NotificationListenerService {
     @Override public void onListenerDisconnected() {
         detach();
         super.onListenerDisconnected();
-        try {
-            if(music!=null && music.authorized())requestRebind(new ComponentName(this,MediaAccessService.class));
-        }catch(RuntimeException ignored){}
+        if(music!=null)music.reconnectIfGranted();
     }
     @Override public void onDestroy() {detach();super.onDestroy();}
 }

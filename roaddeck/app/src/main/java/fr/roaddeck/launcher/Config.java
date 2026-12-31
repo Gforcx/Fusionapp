@@ -29,7 +29,7 @@ final class Config {
         for (String k : Core.list("frameLeft", "frameTop", "frameRight", "frameBottom")) defaults(j, k, 12);
         defaults(j, "overlayWidth", 34);
         defaults(j, "keepScreen", true); defaults(j, "gateConfirm", true);
-        defaults(j, "radioBuffer", 15); defaults(j, "tuyaEndpoint", "https://openapi.tuyaeu.com");
+        defaults(j, "radioPreload", true); defaults(j, "radioBuffer", 15); defaults(j, "tuyaEndpoint", "https://openapi.tuyaeu.com");
         // Gate identifiers must be supplied by the user in Settings.
         defaults(j, "tuyaHome", ""); defaults(j, "tuyaScene", "");
         defaults(j, "wazeOffsetX", 0); defaults(j, "wazeOffsetY", 0);
@@ -45,7 +45,7 @@ final class Config {
         JSONObject old = read();
         Set<String> strings = Core.set("musicPackage", "musicName", "wazeMode", "tuyaEndpoint", "tuyaClient",
             "tuyaHome", "tuyaScene", "weatherCity", "weatherLat", "weatherLon");
-        Set<String> bools = Core.set("musicAutoResume", "splitAutoStart", "splitCoverBars", "keepScreen", "gateConfirm", "splitFrame");
+        Set<String> bools = Core.set("radioPreload", "musicAutoResume", "splitAutoStart", "splitCoverBars", "keepScreen", "gateConfirm", "splitFrame");
         for (String k : strings) if (input.has(k)) {
             String value = input.optString(k, "").trim();
             if (value.length() > 256) throw new IllegalArgumentException("Champ trop long : " + k);

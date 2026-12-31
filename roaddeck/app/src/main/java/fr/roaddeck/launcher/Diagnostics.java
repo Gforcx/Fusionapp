@@ -52,6 +52,8 @@ final class Diagnostics {
                 .append(Build.VERSION.SDK_INT).append('\n');
         report.append("Build : ").append(oneLine(Build.DISPLAY, 160)).append('\n');
         report.append("Correctif de sécurité : ").append(oneLine(Build.VERSION.SECURITY_PATCH, 40)).append('\n');
+        JSONObject boot=screen.optJSONObject("bootHealth");
+        if(boot!=null)report.append("Accès et démarrage (états Android) ").append(boot).append('\n');
         report.append("PID actuel : ").append(Process.myPid()).append('\n');
         report.append("Fenêtre : ").append(screen.optInt("width")).append(" × ").append(screen.optInt("height"))
                 .append(" ; multi-fenêtre : ").append(yes(screen.optBoolean("multiWindow"))).append('\n');

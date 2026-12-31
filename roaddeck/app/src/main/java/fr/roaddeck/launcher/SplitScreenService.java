@@ -140,7 +140,7 @@ public final class SplitScreenService extends AccessibilityService {
     static boolean mayReturnFromPlayer(String pkg) {
         SplitScreenService service = instance;
         if (service == null || Looper.myLooper() != Looper.getMainLooper()
-                || !service.startupVisible() || service.phase != Phase.RUNNING
+                || (service.startupSession && !service.startupVisible()) || service.phase != Phase.RUNNING
                 || pkg == null || pkg.isEmpty() || !pkg.equals(MusicController.openingPlayer())) return false;
         Observation o = service.observe();
         if (o.keyguardLocked || o.inputMethodVisible || o.focusedSystemWindow
@@ -420,6 +420,8 @@ public final class SplitScreenService extends AccessibilityService {
                 out.put("requested", false);
                 out.put("message", granted
                         ? "Assistant autorisé. En attente de sa connexion par Android…"
+                        : BootSupport.wasGranted(context)
+                        ? "Android indique que l’assistant est désactivé. La musique reste disponible."
                         : ENABLE_MESSAGE);
             }
             if (!out.has("active")) out.put("active", false);
@@ -437,7 +439,7 @@ public final class SplitScreenService extends AccessibilityService {
                 && activity.getWindow().getDecorView().getWindowVisibility() == View.VISIBLE;
     }
 
-    private static boolean accessibilityEnabled(Context context) {
+    static boolean accessibilityEnabled(Context context) {
         ComponentName wanted = new ComponentName(context, SplitScreenService.class);
         try {
             String enabled = Settings.Secure.getString(context.getContentResolver(),
@@ -445,7 +447,6 @@ public final class SplitScreenService extends AccessibilityService {
             if (enabled != null) {
                 for (String item : enabled.split(":"))
                     if (wanted.equals(ComponentName.unflattenFromString(item.trim()))) return true;
-                return false;
             }
         } catch (RuntimeException ignored) { }
         // Some ROMs withhold the raw setting. Consult Android's public list,
@@ -470,8 +471,24 @@ public final class SplitScreenService extends AccessibilityService {
         } catch (JSONException ignored) { }
     }
 
+    // The system can bind a direct-boot-aware service while credential
+    // storage is still locked. Do not query windows, read preferences or
+    // render anything until the user unlocks. Never open an app here.
+    private boolean boundByAndroid;
+    private final Runnable afterUnlock=this::finishBinding;
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
+        boundByAndroid=true;
+        finishBinding();
+    }
+    private void finishBinding(){
+        handler.removeCallbacks(afterUnlock);
+        if(!boundByAndroid || instance==this)return;
+        if(!BootSupport.unlocked(this)){
+            handler.postDelayed(afterUnlock,1500);
+            return;
+        }
+        BootSupport.seen(this,true,false);
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         systemBarMask = new SystemBarMask(this, windowManager, this::revealBars, this::publish);
         readFrameSettings();
@@ -596,7 +613,7 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) return;
+        if (instance!=this || event == null) return;
         int windowId = event.getWindowId();
         captureDecorationWindowId();
         captureStartupWindowId();
@@ -626,6 +643,7 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     @Override public void onInterrupt() {
+        if(instance!=this)return;
         cancelScans();
         removeStartup();
         if (systemBarMask != null) systemBarMask.hide();
@@ -647,6 +665,7 @@ public final class SplitScreenService extends AccessibilityService {
     }
 
     private void disconnect() {
+        boundByAndroid=false;handler.removeCallbacks(afterUnlock);
         if (instance != this) return;
         instance = null;
         handler.removeCallbacks(reattach);
@@ -1295,6 +1314,18 @@ public final class SplitScreenService extends AccessibilityService {
                 boolean good = confirmedPair(latest);
                 active = good;
                 if (good) {
+                    // A car radio may wake with the split still installed.
+                    // Offer the same measured pane only for a pending automatic
+                    // attempt and never while an editor or another app has focus.
+                    if(!startupSession && panelReady && MusicController.startupPending()
+                            && MusicController.openingPlayer().isEmpty()
+                            && !latest.keyguardLocked && !latest.inputMethodVisible
+                            && !latest.focusedSystemWindow && !latest.unknownForeground
+                            && (latest.panelFocused || latest.wazeFocused)){
+                        Activity panel=panelDecor.get();
+                        if(panel instanceof SidePanelActivity && panel.isInMultiWindowMode() && visibleActivity(panel))
+                            MusicController.offerStartupPanel(panel);
+                    }
                     lastGoodPairAt = now;
                     panelReturnUntil = 0;
                     message = "Waze à gauche, RoadDeck à droite.";

@@ -29,3 +29,5 @@ body.overspeed #dashboard:after{content:'';position:fixed;inset:0;top:0;left:0;b
 @keyframes speed-glow{0%,100%{opacity:.27}50%{opacity:.95}}
 @media(prefers-reduced-motion:reduce){.playing.has-art .art,.playing.has-art .summary-art,body.overspeed #dashboard:after{animation:none}}
 @media(max-width:410px){#libraryButton{font-size:0}#libraryButton svg{font-size:16px;margin:0 7px}#roadInfo small{display:none}}
+
+#radioTab.radio-ready:after{content:'';display:inline-block;width:.58em;height:.58em;margin-left:.62em;border-radius:50%;background:#57efa9;box-shadow:0 0 0 1px #133c35,0 0 8px #46ef9f6b;vertical-align:middle}

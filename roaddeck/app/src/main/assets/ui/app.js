@@ -15,7 +15,7 @@
         overlay: '', section: 'general', pickerReturn: null,
         settings: {musicPackage:'com.spotify.music',musicName:'Spotify',musicAutoResume:true,wazeMode:'split',splitAutoStart:true,splitCoverBars:true,splitFrame:true,
             frameLeft:12,frameTop:12,frameRight:12,frameBottom:12,
-            keepScreen:true,gateConfirm:true,radioBuffer:15,tuyaEndpoint:'https://openapi.tuyaeu.com',
+            keepScreen:true,gateConfirm:true,radioPreload:true,radioBuffer:15,tuyaEndpoint:'https://openapi.tuyaeu.com',
             tuyaHome:'',tuyaScene:''},
         waze: {}, music: {}, radio: {}, favorites: [], weather: {}, radioRequest: 0, cityRequest: 0,
         initialized: false, toastTimer: 0
@@ -194,12 +194,28 @@
         if(!list.children.length)empty(list,favorites?'Aucun favori. Touchez le cœur pendant l’écoute d’une station.':'Aucune station trouvée. Essayez un autre nom ou désactivez le filtre France.');
     }
     function openWaze(automatic=false) {send('openWaze',{automatic:automatic===true});}
+    function bootHealth(data){
+        function line(id,ok,text){
+            $(id).dataset.state=ok?'ready':'check';
+            setText(id+'Text',text);
+        }
+        line('bootSplit',data.connected,data.connected?'Connecté':data.split?'Autorisé · connexion en attente':data.hadSplit?'Désactivé dans Android':'Activer dans Android');
+        line('bootMusic',data.listening,data.listening?'Connectées':data.music?'Autorisées · en attente':data.hadMusic?'Accès retiré dans Android':'Autoriser les commandes');
+        line('bootHome',data.home,data.home?'RoadDeck par défaut':'Choisir RoadDeck');
+        line('bootBattery',data.unrestricted&&!data.restricted,data.restricted?'Arrière-plan restreint':data.unrestricted?'Sans optimisation':'Gérer l’optimisation');
+        $('bootHistory').hidden=!data.observed;
+        if(data.observed)setText('bootHistory',(data.update?'Dernière mise à jour':'Dernier démarrage')+' · '+new Date(data.observed).toLocaleString('fr-FR')+
+            ' · Accès détectés à cet instant · écran partagé '+(data.startSplit?'oui':'non')+' · commandes musicales '+(data.startMusic?'oui':'non'));
+    }
     function renderWaze() {
+        document.body.classList.toggle('manual-panel',state.waze.manualPanel===true);
+
         const message=state.waze.message||(state.waze.accessibilityGranted?'Assistant activé. Affichez Waze à gauche.':'Activez l’assistant d’écran partagé dans les réglages.');
         setText('wazeHint',message);
         setText('wazeSetupStatus',message);
         const needsSetup=state.waze.serviceConnected===false&&!state.waze.requested;
         $('setupAssistant').hidden=!needsSetup;
+        setText('launchWaze',needsSetup?'Accès au démarrage':'Afficher Waze à gauche');
         setText('setupAssistant',state.waze.accessibilityGranted?'Vérifier l’assistant':'Activer l’assistant');
         relay('wazeState',state.waze);
         setText('frameStatus',typeof state.waze.frameStatus==='string'&&state.waze.frameStatus.trim()?state.waze.frameStatus:'Habillage : état non déterminé.');
@@ -213,7 +229,7 @@
     }
     const actions={
         settings:()=>openSettings(),navigationSettings:()=>openSettings('waze'),
-        close:closeOverlay,waze:()=>openWaze(false),apps:()=>chooseApps('open'),chooseMusic:()=>chooseApps('music'),
+        close:closeOverlay,waze:()=>state.waze.serviceConnected===false&&!state.waze.requested?openSettings('general'):openWaze(false),apps:()=>chooseApps('open'),chooseMusic:()=>chooseApps('music'),
         gate:()=>send('gate'),radioDirectory,searchRadio,
         showFavorites:()=>showStations(state.favorites,true),
         manualRadio:()=>{$('manualRadioForm').hidden=!$('manualRadioForm').hidden;},
@@ -234,7 +250,7 @@
         clearSecret:()=>{send('saveSettings',{clearSecret:true});},
         weatherRefresh:()=>{if(saveSettings())send('weatherRefresh');}
     };
-    for(const type of ['wazeSetup','wazeBack','spectrum','speedWarnings','keyboardSettings','keyboardPicker','systemBars','appInfo','notificationAccess','permissions','notificationPermission','defaultLauncher','androidSettings','wifiSettings','bluetoothSettings','diagnostics','copyDiagnostics','openMusic','openTuya'])actions[type]=()=>send(type);
+    for(const type of ['powerSettings','wazeSetup','wazeBack','spectrum','speedWarnings','keyboardSettings','keyboardPicker','systemBars','appInfo','notificationAccess','permissions','notificationPermission','defaultLauncher','androidSettings','wifiSettings','bluetoothSettings','diagnostics','copyDiagnostics','openMusic','openTuya'])actions[type]=()=>send(type);
     document.addEventListener('click',event=>{
         const section=event.target.closest('[data-section]');
         if(section){openSettings(section.dataset.section);return;}
@@ -262,6 +278,7 @@
                 case 'appearance':
                     Object.assign(state.settings,data);relay('settings',panelPreferences());break;
                 case 'mediaLibrary':relay('mediaLibrary',data);break;
+                case 'bootHealth':bootHealth(data);break;
                 case 'spectrumState':
                     state.settings.audioSpectrum=!!data.enabled;
                     setText('spectrumToggle',data.enabled?'Désactiver le spectre audio':'Activer le spectre audio');

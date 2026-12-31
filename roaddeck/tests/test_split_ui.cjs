@@ -16,7 +16,7 @@ check(!html.includes('name="overlayWidth"'), 'No fake application-owned split pe
 check(html.includes('Activer l’assistant d’écran partagé'), 'Accessibility setup action is explained');
 check(html.includes('Android contrôle la séparation'), 'System-controlled divider is disclosed');
 check(!/par-dessus|sans bordure|mode overlay/.test(html), 'No obsolete overlay or borderless promise');
-check(html.includes('RoadDeck 0.5.6') && panelHtml.includes('RoadDeck 0.5.6'), 'Version labels agree');
+check(html.includes('RoadDeck 0.5.7') && panelHtml.includes('RoadDeck 0.5.7'), 'Version labels agree');
 check(html.includes('type="checkbox" name="splitFrame">Habillage autour de Waze'), 'Shared frame can be disabled from Waze settings');
 for (const field of ['frameLeft','frameTop','frameRight','frameBottom']) {
     check(html.includes('type="number" name="'+field+'" min="0" max="40" step="1" required'), 'Bounded margin input: ' + field);
@@ -425,3 +425,31 @@ check(compact.get('spectrumInfo').textContent==='Activé','Permission state show
     check(pulses===1,'Paused music has no movement');
 }
 console.log('PASS: ' + checks + ' split/compact-settings assertions; DOM/Android bridge simulated, no browser or device used.');
+
+{
+ const d=load('overlay.js'), recv=(music,radio)=>d.context.RoadDeckOverlay.receive({type:'state',data:{music,radio}});
+ const last=()=>d.calls[d.calls.length-1];
+ const ready={url:'https://test.invalid/radio',preloaded:true,buffered:15,playing:false,wanted:false};
+ recv({playing:true,active:true},ready);
+ assert.ok(d.get('radioTab').classList.contains('radio-ready'));
+ assert.ok(!d.calls.some(c=>c.type==='radioControl'));
+ d.clickAction('radio');
+ assert.ok(last().type==='radioControl'&&last().data.action==='play');
+ assert.ok(d.get('mediaStatus').textContent.includes('Prête'));
+ recv({playing:false},{...ready,wanted:true,playing:true,preloaded:false});
+ d.clickAction('music');
+ assert.ok(last().type==='media'&&last().data.action==='play');
+ recv({playing:false},ready);const before=d.calls.length;
+ d.clickAction('radio');assert.strictEqual(d.calls.length,before);
+ d.clickAction('music');assert.strictEqual(d.calls.length,before);
+ const b=load('app.js'), rd=b.context.RoadDeck;
+ rd.receive({type:'bootHealth',data:{connected:false,split:true,music:true,listening:true}});
+ assert.ok(b.get('bootSplitText').textContent.includes('attente'));
+ rd.receive({type:'bootHealth',data:{connected:false,split:false,hadSplit:true}});
+ assert.ok(b.get('bootSplitText').textContent.includes('Désactivé'));
+ rd.receive({type:'wazeState',data:{serviceConnected:false,manualPanel:true}});
+ assert.ok(b.context.document.body.classList.contains('manual-panel'));
+ rd.receive({type:'wazeState',data:{serviceConnected:false,manualPanel:false}});
+ assert.ok(!b.context.document.body.classList.contains('manual-panel'));
+ console.log('PASS: 11 source switching and permission UI assertions');
+}

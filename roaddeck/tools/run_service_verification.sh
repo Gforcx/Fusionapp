@@ -5,6 +5,10 @@ case "${1:?API level required}" in
   29)
     python3 tools/wait_emulator_ready.py --output ci-evidence/emulator-ready.json
     bash tools/run_emulator_test.sh
+    # Previous evidence is already pulled by the instrumentation EXIT trap.
+    if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+      python3 -B tools/check_reboot.py
+    fi
     ;;
   36)
     adb shell wm size 720x1280

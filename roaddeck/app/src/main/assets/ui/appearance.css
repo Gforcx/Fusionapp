@@ -18,3 +18,12 @@
 .panel-settings #appearancePage button{font-size:14px;padding:8px}
 #appearancePage button:disabled{opacity:.5}
 #themeReport:empty{display:none}
+
+body.manual-panel #cockpit{grid-template-columns:1fr}
+body.manual-panel #navigationPane{display:none}
+.boot-access{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+#settingsForm .boot-access button{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:left;padding:12px;min-height:60px;height:auto;white-space:normal;margin:0}
+.boot-access strong{font-size:.94em;color:var(--ink)}
+.boot-access span{margin-top:5px;font-size:.86em;color:var(--accent)}
+.boot-access [data-state=ready] span:before{content:'✓ ';font-weight:bold}
+@media(max-width:455px){.boot-access{grid-template-columns:1fr}}

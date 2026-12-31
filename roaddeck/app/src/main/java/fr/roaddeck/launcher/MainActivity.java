@@ -95,12 +95,13 @@ public class MainActivity extends Activity {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     @Override protected void onStart(){
-        super.onStart();visible=true;main.removeCallbacks(tick);main.post(tick);
+        super.onStart();visible=true;RadioService.dashboard(this,true);main.removeCallbacks(tick);main.post(tick);
         if(!isPanelSettings())SplitScreenService.watchConnection(autoStartCheck);
         if(startupCover==null&&!autoEntryPending&&!overlaySnapshot().optBoolean("startupPending"))ensureCockpit();
         if(isPanelSettings()){SplitScreenService.onPanelState(true,isInMultiWindowMode());reportPanelDrawReady();}
     }
     @Override protected void onStop(){
+        RadioService.dashboard(this,false);
         visible=false;apps.cancel();if(library!=null)library.close();SplitScreenService.unwatchConnection(autoStartCheck);main.removeCallbacks(tick);main.removeCallbacks(autoStartCheck);hideStartupCover();
         if(gateConfirmation!=null){gateConfirmation.dismiss();gateConfirmation=null;}gateDialog=false;
         if(isPanelSettings()){panelVisualSequence++;SplitScreenService.onPanelReady(false);}
@@ -110,6 +111,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();resumed=true;fullscreen();
         if(web!=null)web.onResume();
+        if(!isPanelSettings()&&!settingsOpen)music.onDashboardVisible(this);
         stopService(new Intent(this,OverlayService.class));
         if(isPanelSettings())SplitScreenService.onPanelState(true,isInMultiWindowMode());
         if(ready){
@@ -182,10 +184,13 @@ public class MainActivity extends Activity {
     }
     private void tryAutomaticSplit(){
         if(!visible||!resumed||!hasWindowFocus()||isFinishing()||isDestroyed())return;
-        if(musicEntryPending){musicEntryPending=false;music.resumeOnStartup();}
+        if(musicEntryPending){musicEntryPending=false;music.resumeOnStartup(this);}
         if(!autoEntryPending)return;
         if(!config.bool("splitAutoStart",true)){consumeAutomaticEntry();ensureCockpit();return;}
         if(settingsOpen&&!explicitSetup)return;
+        // A manually shared task already has a suitable panel. Do not
+        // toggle it off when Android finally connects the assistant.
+        if(isInMultiWindowMode()){consumeAutomaticEntry();ensureCockpit();return;}
         JSONObject state=overlaySnapshot();
         if(state.optBoolean("requested")){consumeAutomaticEntry();return;}
         if(!installed("com.waze")){
@@ -249,7 +254,7 @@ public class MainActivity extends Activity {
         if(root!=null)root.removeView(old);
     }
     private void consumeAutomaticEntry(){autoEntryPending=false;autoConsumed=true;main.removeCallbacks(autoStartCheck);hideStartupCover();}
-    private void cancelAutomaticSplit(){consumeAutomaticEntry();ensureCockpit();SplitScreenService.cancelStartup(this);}
+    private void cancelAutomaticSplit(){MusicController.cancelStartupResume();musicEntryPending=false;consumeAutomaticEntry();ensureCockpit();SplitScreenService.cancelStartup(this);}
     private void automaticNotice(String text){if(ready)toast(text);else pendingAutoMessage=text;}
     private void reportPanelDrawReady(){
         if(!isPanelSettings()||!ready||!visible||web==null)return;
@@ -286,13 +291,23 @@ public class MainActivity extends Activity {
         switch(type){
             case "ready": ready=true;auxiliarySettings();emit("settings",settingsForUi());emit("favorites",config.favorites());emit("weather",config.weather());emit("diagnostics",diagnostics());pushState();emit("wazeState",overlaySnapshot());main.postDelayed(this::showPendingPage,100);reportPanelDrawReady();if(pendingAutoMessage!=null){toast(pendingAutoMessage);pendingAutoMessage=null;}break;
             case "cockpitReady":cockpitReady=true;finishWaitingPanel(startupCover);break;
-            case "settingsVisibility": settingsOpen=d.optBoolean("open");if(!settingsOpen)scheduleAutomaticSplit();break;
-            case "saveSettings": config.save(d);
+            case "settingsVisibility":
+                settingsOpen=d.optBoolean("open");
+                if(settingsOpen){
+                    emit("bootHealth",BootSupport.status(this,music));
+                    if(MusicController.startupPending())MusicController.cancelStartupResume();
+                }else if(!isPanelSettings()){
+                    music.onDashboardVisible(this);scheduleAutomaticSplit();
+                }
+                break;
+            case "saveSettings": config.save(d);RadioService.refreshDashboard(this);
                 if(d.has("musicPackage"))music.onPlayerChosen();
                 if(!config.bool("musicAutoResume",true))MusicController.cancelStartupResume();
                 if(!config.bool("splitAutoStart",true))consumeAutomaticEntry();SplitScreenService.settingsChanged();applyScreenSettings();nextWeatherAttempt=0;emit("settings",config.publicSettings());emit("saved",obj("message","Réglages enregistrés sur cet appareil"));pushState();break;
             case "openWaze": openWaze(d);break;
             case "permissions": musicPermissionHelp();break;
+            case "powerSettings": if(visible&&!BootSupport.openPowerSettings(this))toast("Ouvrez Batterie dans les réglages Android.");break;
+            case "bootStatus": emit("bootHealth",BootSupport.status(this,music));break;
             case "appInfo": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));break;
             case "spectrum":
                 if(visible&&!isFinishing()){
@@ -357,17 +372,17 @@ public class MainActivity extends Activity {
                 AppCatalogue.launch(this,music.targetPackage(),null);break;
             case "media":
                 String action=d.optString("action");
-                if(action.equals("toggle")&&RadioService.instance!=null)RadioService.instance.pause();
+                if((action.equals("toggle")||action.equals("play"))&&RadioService.instance!=null)RadioService.instance.pause();
                 if(!music.control(action,d.optLong("position"))) {
-                    if(!action.equals("toggle")||!music.requestPlay(this))toast(music.unavailableMessage());
+                    if(!(action.equals("toggle")||action.equals("play"))||!music.requestPlay(this))toast(music.unavailableMessage());
                 }
                 pushState();break;
             case "radioSearch":
                 io.execute(()->{try{emit("radioResults",obj("request",data.optInt("request"),"stations",directory.search(data.optString("query"),data.optBoolean("franceOnly",true))));}catch(Exception e){emit("radioResults",obj("request",data.optInt("request"),"stations",new JSONArray(),"error",e.getMessage()));}});break;
             case "radioPlay": MusicController.cancelStartupResume();startRadio(d);break;
             case "radioControl": MusicController.cancelStartupResume();
-                if("stop".equals(d.optString("action"))){stopService(new Intent(this,RadioService.class));}
-                else if(RadioService.instance!=null){if(RadioService.instance.snapshot().optBoolean("wanted"))RadioService.instance.pause();else{music.control("pause",0);RadioService.instance.resume();}}
+                if("stop".equals(d.optString("action"))){RadioService.stopRadio(this);}
+                else if(RadioService.instance!=null){if(RadioService.instance.snapshot().optBoolean("wanted")){if(!"play".equals(data.optString("action")))RadioService.instance.pause();}else{music.control("pause",0);RadioService.instance.resume();}}
                 else startRadio(config.lastStation());
                 break;
             case "favorite": config.favorite(d);emit("favorites",config.favorites());break;
@@ -393,6 +408,7 @@ public class MainActivity extends Activity {
                 "Alerte désactivée.":"Alerte désactivée. La position précise est nécessaire.");
     }
     private void auxiliarySettings(){
+        emit("bootHealth",BootSupport.status(this,music));
         ComponentName keyboard=new ComponentName(this,RoadKeysService.class);
         boolean enabled=false,chosen=false;
         try{
@@ -431,7 +447,10 @@ public class MainActivity extends Activity {
         }catch(Exception e){error(e);}});
     }
     private JSONObject overlaySnapshot(){
-        return SplitScreenService.snapshot(this);
+        JSONObject snapshot=SplitScreenService.snapshot(this);
+        try{snapshot.put("manualPanel",!isPanelSettings() && isInMultiWindowMode()
+                && !snapshot.optBoolean("requested")&&!snapshot.optBoolean("startupPending"));}catch(JSONException ignored){}
+        return snapshot;
     }
     private void requestSplitSetup(){
         stopService(new Intent(this,OverlayService.class));
@@ -442,18 +461,19 @@ public class MainActivity extends Activity {
             else toast("Le service RoadDeck est connecté. Appuyez sur Ouvrir Waze.");
             return;
         }
-        boolean granted=state.optBoolean("accessibilityGranted");
-        String explanation=granted
-            ? "L’accès est déjà autorisé. RoadDeck attend la connexion du service Android et reprendra automatiquement. Vérifiez le réglage si cette attente persiste."
-            : "Activez l’assistant RoadDeck dans les réglages d’accessibilité. Il demande à Android de redimensionner les deux fenêtres. RoadDeck ne lit pas vos messages ni le contenu des pages. Le mode écran partagé doit être disponible sur cet appareil.";
-        new AlertDialog.Builder(this).setTitle(granted?"Service autorisé mais déconnecté":"Waze et RoadDeck côte à côte")
-            .setMessage(explanation)
-            .setNegativeButton("Annuler",null)
-            .setNeutralButton("Informations",(dialog,which)->{pendingPage="about";if(ready)showPendingPage();})
-            .setPositiveButton("Ouvrir les réglages",(dialog,which)->{
-                try{explicitSetup=true;startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-                catch(ActivityNotFoundException error){toast("Ouvrez les réglages Android → Accessibilité → RoadDeck.");}
-            }).show();
+        if(state.optBoolean("accessibilityGranted")){
+            toast("Accès déjà accordé. Connexion du service en attente.");
+            if(!isPanelSettings()&&config.bool("splitAutoStart",true)) {
+                explicitSetup=true;autoEntryPending=true;scheduleAutomaticSplit();
+            }
+            return;
+        }
+        // Only a deliberate tap can open the Android settings. An active
+        // grant is never toggled off and back on to try to recover a binding.
+        explicitSetup=true;
+        if(!isPanelSettings()&&config.bool("splitAutoStart",true))autoEntryPending=true;
+        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+        catch(RuntimeException error){toast("Ouvrez les réglages Android → Accessibilité → RoadDeck.");}
     }
     private void openWaze(JSONObject data) throws Exception {
         stopService(new Intent(this,OverlayService.class));
@@ -473,7 +493,12 @@ public class MainActivity extends Activity {
         if(!started)toast(overlaySnapshot().optString("message","L’écran partagé n’a pas pu démarrer."));
     }
     private void musicPermissionHelp(){
-        if(Build.VERSION.SDK_INT<33||music.authorized()){
+        if(music.authorized()){
+            music.reconnectIfGranted();emit("bootHealth",BootSupport.status(this,music));
+            toast(MediaAccessService.connected?"Commandes musicales déjà connectées.":"Accès déjà accordé. Reconnexion demandée à Android.");
+            return;
+        }
+        if(Build.VERSION.SDK_INT<33){
             startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));return;
         }
         new AlertDialog.Builder(this).setTitle("Commandes musicales : accès aux notifications")
@@ -491,7 +516,7 @@ public class MainActivity extends Activity {
     private void pushState(){
         if(!ready)return;
         try{
-            JSONObject radio=RadioService.instance==null?config.lastStation().put("playing",false).put("wanted",false).put("status","Arrêtée").put("buffered",0):RadioService.instance.snapshot();
+            JSONObject radio=RadioService.dashboardSnapshot(this);
             JSONObject state=obj("music",music.snapshot(),"radio",radio,"online",online());
             String serialized=state.toString();if(!serialized.equals(lastState)){lastState=serialized;emit("state",state);}
         }catch(Exception e){error(e);}
@@ -508,6 +533,7 @@ public class MainActivity extends Activity {
             "wazeInstalled",installed("com.waze"),"wazePanel",panel,"accessibilityGranted",panel.optBoolean("accessibilityGranted"),
             "accessibilityConnected",panel.optBoolean("serviceConnected",SplitScreenService.isConnected()),"diagnosticReportAvailable",true,"multiWindow",isInMultiWindowMode(),
             "musicAccess",music.authorized(),"musicListenerConnected",MediaAccessService.connected,
+            "bootHealth",BootSupport.status(this,music),
             "tuyaInstalled",installed("com.tuya.smart")||installed("com.tuya.smartlife"),"online",online());
     }
     private void copyDiagnostics(){

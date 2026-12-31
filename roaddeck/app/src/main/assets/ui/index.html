@@ -32,9 +32,18 @@
             </nav>
             <form id="settingsForm" class="settings-content">
                 <section data-page="general">
-                    <h3>Votre tableau de bord</h3><p>Paramétrez l’application à l’arrêt. Le panneau de conduite est disponible dès l’ouverture.</p>
+                    <h3>Démarrage de l’autoradio</h3>
+                    <div class="boot-access">
+                        <button id="bootSplit" data-act="wazeSetup" type="button"><strong>Écran partagé</strong><span id="bootSplitText">Vérification…</span></button>
+                        <button id="bootMusic" data-act="permissions" type="button"><strong>Commandes musicales</strong><span id="bootMusicText">Vérification…</span></button>
+                        <button id="bootHome" data-act="defaultLauncher" type="button"><strong>Accueil Android</strong><span id="bootHomeText">Vérification…</span></button>
+                        <button id="bootBattery" data-act="powerSettings" type="button"><strong>Batterie</strong><span id="bootBatteryText">Vérification…</span></button>
+                    </div>
+                    <p class="note" id="bootHistory" hidden></p>
+                    <p class="note">Touchez une ligne pour accéder au réglage concerné. Sur les autoradios qui ferment les applications à la coupure du contact, autorisez RoadDeck au démarrage et en arrière-plan dans les réglages du fabricant. L’exemption de batterie peut augmenter la consommation.</p>
+                    <h3>Votre tableau de bord</h3>
                     <label class="check"><input type="checkbox" name="keepScreen">Garder l’écran allumé</label>
-                    <div class="actions"><button type="button" data-act="defaultLauncher">Choisir RoadDeck comme accueil</button><button type="button" data-act="notificationPermission">Autoriser la notification radio</button></div>
+                    <div class="actions"><button type="button" data-act="notificationPermission">Autoriser la notification radio</button></div>
                     <p class="note">Choisissez RoadDeck comme accueil pour que l’autoradio puisse le lancer au démarrage. L’ouverture automatique de Waze se règle dans l’onglet Waze.</p>
                     <p class="note">Vous pouvez régler la reprise du dernier lecteur dans Musique. Choisissez votre ville dans Météo.</p>
                     <div class="actions"><button type="button" data-act="apps">Applications</button><button type="button" data-act="wifiSettings">Wi-Fi</button><button type="button" data-act="bluetoothSettings">Bluetooth</button><button type="button" data-act="androidSettings">Réglages Android</button></div>
@@ -85,14 +94,14 @@
                     <p id="frameStatus" class="note" aria-live="polite">Habillage : état non déterminé.</p>
                     <div class="actions"><button type="button" data-act="wazeSetup">Activer l’assistant d’écran partagé</button><button type="button" data-act="testWaze">Afficher Waze à gauche</button></div>
                     <p id="wazeSetupStatus" class="note" aria-live="polite">Activez l’assistant RoadDeck dans les réglages d’accessibilité, puis revenez ici.</p>
-                    <p class="note">Android conserve normalement votre autorisation. Au démarrage, RoadDeck attend la reconnexion de l’assistant. Si l’autoradio désactive cet accès, seul un appui de votre part dans les réglages Android peut le rétablir.</p>
+                    <p class="note">La connexion reprend automatiquement si Android a conservé l’accès. Si l’accès a été retiré, consultez Général → Démarrage de l’autoradio. Vous pouvez aussi placer RoadDeck en seconde fenêtre depuis l’écran partagé Android. Le panneau occupera sa fenêtre sans assistant.</p>
                     <p class="note warning">L’autoradio doit proposer l’écran partagé. Android contrôle la séparation et la largeur des deux parties ; elles ne peuvent pas être imposées par un réglage RoadDeck. Si le système refuse ce mode, un message explique le blocage.</p>
                     <p class="note">Configurez et vérifiez la disposition à l’arrêt.</p>
                 </section>
                 <section data-page="music" hidden>
                     <h3>Applications musicales Android</h3>
                     <label class="check"><input type="checkbox" name="musicAutoResume">Reprendre la musique au démarrage</label>
-                    <p class="note">RoadDeck mémorise le dernier lecteur utilisé. La reprise du morceau et de sa position dépend de ce lecteur. Touchez à nouveau l’onglet Musique pour choisir un lecteur installé. Autorisez les commandes musicales pour la reprise automatique.</p>
+                    <p class="note">RoadDeck mémorise le dernier lecteur utilisé. RoadDeck essaie aussi de l’ouvrir si le partage Waze est indisponible. Le lecteur garde la main sur le morceau et sa position. Touchez à nouveau l’onglet Musique pour choisir un lecteur installé. Autorisez les commandes musicales pour suivre la session et confirmer la reprise.</p>
                     <p class="note warning">Message « L’accès a été refusé à cette appli » : Infos de l’appli → menu ⋮ → Autoriser les paramètres restreints, puis activez RoadDeck dans Accès aux notifications. Cette autorisation peut exposer des notifications sensibles. Elle ne sert pas à intégrer Waze.</p><p>Les comptes, recherches et téléchargements restent dans Spotify, Deezer ou votre lecteur. RoadDeck reprend leur session multimédia : titre, pochette et commandes disponibles.</p>
                     <div class="choice"><span>Application choisie</span><strong id="selectedMusic">Spotify</strong><button type="button" data-act="chooseMusic">Changer</button></div>
                     <h3>Spectre audio</h3>
@@ -106,7 +115,9 @@
                 <section data-page="radio" hidden>
                     <h3>Radio Internet avec tampon audio</h3>
                     <label>Réserve initiale souhaitée<select name="radioBuffer"><option value="5">5 secondes — démarrage court</option><option value="15">15 secondes — équilibré</option><option value="30">30 secondes — réseau irrégulier</option><option value="60">60 secondes — réserve longue</option><option value="120">120 secondes — forte latence</option></select></label>
-                    <p class="note">La radio attend le remplissage de ce tampon avant de démarrer. Une réserve de 30 secondes peut demander environ 30 secondes d’attente et de décalage pour un direct. Le tampon se remplit réellement, il n’est pas fictif.</p>
+                    <label class="check"><input type="checkbox" name="radioPreload">Précharger la dernière station pendant la musique</label>
+                    <p class="note">Une fois la station écoutée, RoadDeck prépare sa réserve en silence pendant que le tableau de bord reste ouvert. Cela utilise aussi des données mobiles. Le point vert indique que la radio est prête.</p>
+                    <p class="note">En cours de lecture, touchez Radio ou Musique pour changer de source. Si la réserve est vide au premier lancement ou après une coupure, la lecture doit attendre le remplissage du tampon.</p>
                     <p class="note warning">Ce tampon en mémoire amortit seulement les coupures plus courtes que sa réserve. Il ne permet pas de recevoir une émission future sans réseau. Les flux HLS utilisent un démarrage limité à 8 secondes pour rester compatibles avec les fenêtres de direct courtes.</p>
                     <button type="button" data-act="radioDirectory">Chercher une station / ajouter un flux</button>
                     <p class="note">Lecteur Android Media3. Annuaire Radio Browser. Favoris locaux. Reconnexion automatique sur les erreurs réseau récupérables. Les réglages du tampon s’appliquent au prochain démarrage de la station.</p>
@@ -129,7 +140,7 @@
                     <p class="note">Données Open-Meteo, attribution CC BY 4.0. Pas de clé API pour l’usage non commercial prévu par ce projet.</p>
                 </section>
                 <section data-page="about" hidden>
-                    <h3>RoadDeck 0.5.6 — écran partagé</h3><p>Navigation à gauche, commandes à droite. Musique, radio Internet, portail Tuya et météo Open-Meteo.</p>
+                    <h3>RoadDeck 0.5.7 — écran partagé</h3><p>Navigation à gauche, commandes à droite. Musique, radio Internet, portail Tuya et météo Open-Meteo.</p>
                     <p class="note warning">L’affichage dépend de la prise en charge de l’écran partagé par l’autoradio. Les tests d’interface utilisent une passerelle Android simulée ; ils ne constituent pas un essai de navigation sur votre appareil.</p>
                     <div class="actions"><button type="button" data-act="diagnostics">Actualiser le diagnostic</button><button type="button" data-act="copyDiagnostics">Copier le diagnostic</button></div><pre id="diagnostics">Diagnostic disponible dans l’application Android.</pre>
                     <p class="note">Aucune publicité, aucun suivi publicitaire, aucun serveur RoadDeck. Les services sélectionnés reçoivent les requêtes nécessaires à leur fonctionnement. Waze, Spotify, Deezer et Tuya restent des applications tierces indépendantes.</p>

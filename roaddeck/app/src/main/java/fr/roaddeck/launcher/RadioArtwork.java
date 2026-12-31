@@ -70,7 +70,7 @@ final class RadioArtwork implements AutoCloseable {
                 c.setUseCaches(false);
                 c.setConnectTimeout(2500);c.setReadTimeout(2500);
                 c.setInstanceFollowRedirects(false);
-                c.setRequestProperty("User-Agent","RoadDeck/0.5.6 (Android radio artwork)");
+                c.setRequestProperty("User-Agent","RoadDeck/0.5.7 (Android radio artwork)");
                 c.setRequestProperty("Accept",json?"application/json":"image/*");
                 int code=c.getResponseCode();
                 if(!json && (code==301||code==302||code==303||code==307||code==308)){

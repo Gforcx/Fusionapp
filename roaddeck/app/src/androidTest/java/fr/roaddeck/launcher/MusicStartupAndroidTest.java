@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -14,6 +15,9 @@ import android.util.Base64;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.UiObject2;
+import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.Until;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -143,6 +147,63 @@ public final class MusicStartupAndroidTest {
         assertTrue("Exactly one transport PLAY despite polling",isPlayingOnce(result));
         evidence("music-cold-paused.json",result,"cold-receiver-then-paused-queue");
     }
+    @Test public void visibleHomeOpensPlayerWithoutSplitAndRecoversLateListener() throws Exception {
+        // Only this test process changes notification access in the isolated
+        // emulator. The installed launcher never grants itself permissions.
+        config.save(new JSONObject().put("musicPackage",PLAYER).put("musicName","Lecteur de test")
+                .put("splitAutoStart",false).put("radioPreload",false));
+        Intent launch=new Intent(context,MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("skipWazeAuto",true);
+        MainActivity home=(MainActivity)instrumentation.startActivitySync(launch);
+        try {
+            // The first immersive activity on the test-only emulator can show
+            // Android's fullscreen tutorial, unrelated to our media permissions.
+            if(device.wait(Until.hasObject(By.res("android","immersive_cling_title")),3600)){
+                UiObject2 ok=device.findObject(By.res("android","ok").clazz("android.widget.Button"));
+                assertNotNull(ok);
+                ok.click();
+            }
+            await("launcher owns the foreground",()->home.hasWindowFocus()&&!home.isInMultiWindowMode());
+            device.executeShellCommand("cmd notification disallow_listener "+LISTENER+" "+user);
+            await("listener unavailable during cold start",()->!music.authorized()&&!MediaAccessService.connected);
+            instrumentation.runOnMainSync(()->startup.start(music,home));
+            await("selected player activity opened outside split",()->PLAYER.equals(device.getCurrentPackageName())
+                    && !home.hasWindowFocus());
+            assertFalse("A launcher request is not confirmation of playback",startup.playbackConfirmed());
+            assertFalse("The app did not enable the permission on its own",music.authorized());
+            device.executeShellCommand("cmd notification allow_listener "+LISTENER+" "+user);
+            await("service recovered the playing session",()->startup.playbackConfirmed()
+                    && !startup.waitingForPlayback() && music.snapshot().optBoolean("playing"));
+            await("launcher regained focus after playback",()->home.hasWindowFocus()
+                    && context.getPackageName().equals(device.getCurrentPackageName()));
+            await("cover from real media session",()->!music.snapshot().optString("art").isEmpty());
+            JSONObject result=music.snapshot();
+            assertTrue(result.getBoolean("playing"));
+            assertCover(result);
+            evidence("music-home-fallback.json",result,"launcher-player-activity-without-split-late-listener");
+        } finally {
+            if(hadAccess&&!music.authorized())
+                device.executeShellCommand("cmd notification allow_listener "+LISTENER+" "+user);
+            instrumentation.runOnMainSync(()->{startup.cancel();home.finish();});
+        }
+    }
+
+    @Test public void sourcePlayIsIdempotentWhenAlreadyPlaying() throws Exception {
+        config.save(new JSONObject().put("musicPackage",PLAYER).put("musicName","Lecteur de test"));
+        fixture("PLAYING");
+        await("fixture playing",()->music.snapshot().optBoolean("playing"));
+        String before=music.snapshot().getString("title");
+        assertTrue(music.control("play",0));
+        SystemClock.sleep(500);
+        assertEquals("No toggle and no extra PLAY on a source switch",before,music.snapshot().getString("title"));
+        assertTrue(music.snapshot().getBoolean("playing"));
+        fixture("PAUSED");
+        await("paused before return",()->!music.snapshot().optBoolean("playing"));
+        assertTrue(music.control("play",0));
+        await("resume once",()->isPlayingOnce(music.snapshot()));
+    }
+
     private void fixture(String action) throws Exception {
         String result=device.executeShellCommand("am broadcast --user "+user+" -n "+PLAYER
                 +"/.SilentPlayer -a "+PLAYER+"."+action);

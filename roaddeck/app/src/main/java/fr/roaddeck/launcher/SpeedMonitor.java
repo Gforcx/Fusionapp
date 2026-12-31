@@ -206,7 +206,7 @@ final class SpeedMonitor implements LocationListener {
         HttpsURLConnection c=(HttpsURLConnection)new URL(API).openConnection();
         c.setConnectTimeout(6000);c.setReadTimeout(14000);c.setUseCaches(false);
         c.setInstanceFollowRedirects(false);c.setRequestMethod("POST");c.setDoOutput(true);
-        c.setRequestProperty("User-Agent","RoadDeck/0.5.6 (personal Android dashboard)");
+        c.setRequestProperty("User-Agent","RoadDeck/0.5.7 (personal Android dashboard)");
         c.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");
         byte[] body=("data="+Http.enc(query)).getBytes(StandardCharsets.UTF_8);
         c.setFixedLengthStreamingMode(body.length);

@@ -107,12 +107,12 @@ public final class SidePanelActivity extends Activity {
         if(root!=null)root.setKeepScreenOn(config.bool("keepScreen",true));
     }
     @Override protected void onStart(){
-        super.onStart();visible=true;openingSettings=false;musicRendered=false;lastSnapshot="";lastFrameSnapshot="";nextWeatherAttempt=0;
+        super.onStart();visible=true;RadioService.dashboard(this,true);openingSettings=false;musicRendered=false;lastSnapshot="";lastFrameSnapshot="";nextWeatherAttempt=0;
         if(ready){pushInitial();pushState();reportPanelDrawReady();}
         main.removeCallbacks(tick);main.post(tick);
         SplitScreenService.onPanelState(true,isInMultiWindowMode());
     }
-    @Override protected void onResume(){super.onResume();fullscreen();SplitScreenService.onPanelState(true,isInMultiWindowMode());if(ready)startSpeed();}
+    @Override protected void onResume(){super.onResume();fullscreen();music.onDashboardVisible(this);SplitScreenService.onPanelState(true,isInMultiWindowMode());if(ready)startSpeed();}
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
         SplitScreenService.onPanelState(visible,isInMultiWindowMode());
@@ -129,6 +129,7 @@ public final class SidePanelActivity extends Activity {
         speeds.start();
     }
     @Override protected void onStop(){
+        RadioService.dashboard(this,false);
         if(library!=null)library.close();
         if(speeds!=null){speeds.stop();speeds=null;}
         emit("speed",obj("over",false,"limit",0));
@@ -195,18 +196,19 @@ public final class SidePanelActivity extends Activity {
                 if(music.isMusicPlayer(pkg))MusicController.cancelStartupResume();
                 cancelGateConfirmation();AppCatalogue.launch(this,pkg,data.optString("component"));break;
             case "openMusic":
-                MusicController.cancelStartupResume();
+                MusicController.cancelStartupResume();if(RadioService.instance!=null)RadioService.instance.pause();
                 cancelGateConfirmation();AppCatalogue.launch(this,music.targetPackage(),null);break;
             case "favorite":config.favorite(data);emit("favorites",config.favorites());break;
             case "media":
                 String action=data.optString("action","toggle");
-                if("toggle".equals(action)&&RadioService.instance!=null)RadioService.instance.pause();
-                if(!music.control(action,data.optLong("position"))&&(!"toggle".equals(action)||!music.requestPlay(this)))
+                if(("toggle".equals(action)||"play".equals(action))&&RadioService.instance!=null)RadioService.instance.pause();
+                if(!music.control(action,data.optLong("position"))&&(!("toggle".equals(action)||"play".equals(action))||!music.requestPlay(this)))
                     notice(music.unavailableMessage());
                 pushState();break;
             case "radioControl":MusicController.cancelStartupResume();
+                if("stop".equals(data.optString("action"))){RadioService.stopRadio(this);pushState();break;}
                 if(RadioService.instance!=null){
-                    if(RadioService.instance.snapshot().optBoolean("wanted"))RadioService.instance.pause();
+                    if(RadioService.instance.snapshot().optBoolean("wanted")){if(!"play".equals(data.optString("action")))RadioService.instance.pause();}
                     else{music.control("pause",0);RadioService.instance.resume();}
                 }else playRadio(config.lastStation());
                 pushState();break;
@@ -243,7 +245,7 @@ public final class SidePanelActivity extends Activity {
     private void pushState(){
         if(!ready||destroyed||!visible)return;
         try{
-            JSONObject radio=RadioService.instance==null?config.lastStation().put("playing",false).put("wanted",false).put("status","Arrêtée").put("buffered",0):RadioService.instance.snapshot();
+            JSONObject radio=RadioService.dashboardSnapshot(this);
             JSONObject state=obj("music",music.snapshot(),"radio",radio);
             updateBeats(radio.optBoolean("playing")||state.getJSONObject("music").optBoolean("playing"));
             String serial=state.toString();

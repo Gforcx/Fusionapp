@@ -25,9 +25,21 @@
     function clock(){const now=new Date();setText('clock',now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}));setText('date',now.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'}));}
     function duration(ms){const s=Math.floor(Math.max(0,Number(ms)||0)/1000);return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
     function tab(value,user=true){state.tab=value;if(user)state.touched=true;render();}
+    function switchSource(next){
+        if(state.tab===next){if(next==='music')players();return;}
+        const radio=state.radio||{},music=state.music||{};
+        tab(next);
+        if(next==='radio'&&radio.url&&music.playing&&!radio.wanted)
+            send('radioControl',{action:'play'});
+        if(next==='music'&&(radio.wanted||radio.playing))
+            send('media',{action:'play'});
+    }
     function render(){
         const radio=state.tab==='radio',m=radio?state.radio:state.music;
         $('musicTab').setAttribute('aria-selected',String(!radio));$('radioTab').setAttribute('aria-selected',String(radio));
+        const warm=!!state.radio.preloaded&&!state.radio.wanted;
+        $('radioTab').classList.toggle('radio-ready',warm);
+        $('radioTab').setAttribute('aria-label',warm?'Radio prête':state.radio.preloading?'Radio en préparation':'Radio');
         $('sources').hidden=!radio;$('libraryButton').hidden=radio;
         $('source').setAttribute('aria-label',radio?'Choisir une station':'Ouvrir le lecteur musical');
         $('timeline').disabled=radio||!m.seekable||!m.duration;
@@ -63,7 +75,7 @@
         const buffer=Math.max(0,Number(m.buffered)||0),total=Number(m.initialBuffer)||state.settings.radioBuffer;
         const fraction=radio?buffer/total:m.duration>0?(m.position||0)/m.duration:0;
         $('progress').style.width=`${Math.max(0,Math.min(1,fraction||0))*100}%`;
-        $('mediaStatus').textContent=radio?m.url?(m.loading?`Tampon ${buffer} / ${total} s`:`Réserve ${buffer} s`):'Internet':m.duration>0?`${duration(m.position)} / ${duration(m.duration)}`:m.app||state.settings.musicName||'Musique';
+        $('mediaStatus').textContent=radio?m.url?(m.preloaded?'Prête · '+buffer+' s':m.loading||m.preloading?`Tampon ${buffer} / ${total} s`:`Réserve ${buffer} s`):'Internet':m.duration>0?`${duration(m.position)} / ${duration(m.duration)}`:m.app||state.settings.musicName||'Musique';
     }
     for(const target of [$('cover'),$('albumBackdrop'),$('summaryCover')])target.addEventListener('error',()=>{
         if(target.getAttribute('src')==='cover.webp')return;
@@ -353,7 +365,7 @@
     const actions={
         library:openCollection,
         expandWeather:()=>expand('weather'),expandMusic:()=>expand('music'),expandGate:()=>expand('gate'),
-        drawer:openDrawer,music:()=>state.tab==='music'?players():tab('music'),radio:()=>tab('radio'),
+        drawer:openDrawer,music:()=>switchSource('music'),radio:()=>switchSource('radio'),
         source:()=>state.tab==='radio'?stations():send('openMusic'),
         previous:()=>send(state.tab==='radio'?'radioStep':'media',state.tab==='radio'?{direction:-1}:{action:'previous'}),
         next:()=>send(state.tab==='radio'?'radioStep':'media',state.tab==='radio'?{direction:1}:{action:'next'}),
@@ -399,7 +411,7 @@
             case 'showRadio':tab('radio');break;
             case 'wazeState':
                 if(cockpit){
-                    state.needsSetup=d.serviceConnected===false&&!d.requested;
+                    state.needsSetup=d.serviceConnected===false&&!d.requested&&!d.manualPanel;
                     setText('panelAssistant',state.needsSetup?(d.accessibilityGranted?'Vérifier l’assistant':'Activer l’assistant'):'Réglages Waze');
                 }
                 const frameText=typeof d.frameStatus==='string'?d.frameStatus.trim():'';

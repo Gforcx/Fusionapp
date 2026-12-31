@@ -30,6 +30,11 @@ final class MusicController {
         history=context.getSharedPreferences("roaddeck-media",Context.MODE_PRIVATE);
     }
     void resumeOnStartup() { STARTUP.start(this); }
+    void resumeOnStartup(Activity host) { STARTUP.start(this,host); }
+    void onDashboardVisible(Activity host) {
+        reconnectIfGranted();
+        STARTUP.visible(this,host);
+    }
     static boolean knownPlayer(String pkg) {return pkg!=null && KNOWN_PLAYERS.contains(pkg);}
     static void offerStartupPanel(Activity panel) {STARTUP.offerPanel(panel);}
     static String openingPlayer() {return STARTUP.openingPlayer();}
@@ -98,8 +103,12 @@ final class MusicController {
         }catch(RuntimeException ignored){}
         return false;
     }
+    private static long nextRebind;
     void reconnectIfGranted() {
         if(MediaAccessService.connected || !authorized())return;
+        long now=SystemClock.uptimeMillis();
+        if(now<nextRebind)return;
+        nextRebind=now+3500;
         try {
             android.service.notification.NotificationListenerService.requestRebind(
                     new ComponentName(context,MediaAccessService.class));
@@ -159,6 +168,11 @@ final class MusicController {
         MediaController.TransportControls t=c.getTransportControls();
         PlaybackState p=c.getPlaybackState(); long actions=p==null?0:p.getActions();
         switch(action) {
+            case "play":
+                if(p!=null && (p.getState()==PlaybackState.STATE_PLAYING
+                        || p.getState()==PlaybackState.STATE_BUFFERING
+                        || p.getState()==PlaybackState.STATE_CONNECTING))return true;
+                t.play();break;
             case "toggle": if(p!=null && p.getState()==PlaybackState.STATE_PLAYING)t.pause();else t.play();break;
             case "pause": t.pause();break;
             case "next": if((actions&PlaybackState.ACTION_SKIP_TO_NEXT)==0)throw new Exception("Suivant non proposé par cette application");t.skipToNext();break;
