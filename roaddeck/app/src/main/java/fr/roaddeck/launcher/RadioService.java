@@ -210,7 +210,7 @@ public final class RadioService extends Service {
     JSONObject snapshot() throws JSONException {
         JSONObject j=new JSONObject(station.toString()).put("status",status).put("track",track)
             .put("playing",player!=null&&player.isPlaying()).put("loading",player!=null&&player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_BUFFERING)
-            .put("wanted",wanted).put("initialBuffer",initialBuffer).put("buffered",player==null?0:Math.max(0,player.getTotalBufferedDuration()/1000));
+            .put("wanted",wanted).put("initialBuffer",initialBuffer).put("buffered",player==null?0:RadioStandby.bufferedMs(player)/1000);
         j.put("art",picture==null?"":picture.data);
         return player==null?standby.snapshot(j):j;
     }

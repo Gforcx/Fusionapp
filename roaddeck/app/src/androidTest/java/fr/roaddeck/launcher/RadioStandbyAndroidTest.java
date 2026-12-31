@@ -79,7 +79,9 @@ public final class RadioStandbyAndroidTest {
             assertTrue(state.toString(),state.optBoolean("preloaded"));
             assertFalse(state.optBoolean("wanted"));
             assertFalse(state.optBoolean("playing"));
-            assertTrue("15 seconds buffered",state.optInt("buffered")>=14);
+            assertEquals(15,state.optInt("initialBuffer"));
+            assertTrue("15 seconds buffered: "+state,state.optInt("buffered")>=15);
+            android.util.Log.i("RadioStandbyTest","Silent reserve "+state);
             assertTrue("loopback server reached",requests.get()>=1);
             final int previous=requests.get();
             ui(()->{
@@ -87,6 +89,8 @@ public final class RadioStandbyAndroidTest {
                 borrowed.set(first);
                 assertNotNull(first);
                 assertEquals(Player.STATE_READY,first.getPlaybackState());
+                assertTrue("Real buffer at handoff",first.getTotalBufferedDuration()>=14000L ||
+                        first.getBufferedPosition()-first.getCurrentPosition()>=14000L);
                 assertEquals(0f,first.getVolume(),0f);
                 assertFalse(first.isPlaying());
                 assertFalse(first.getPlayWhenReady());

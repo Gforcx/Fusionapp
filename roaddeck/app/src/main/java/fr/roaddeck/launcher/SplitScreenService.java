@@ -109,7 +109,7 @@ public final class SplitScreenService extends AccessibilityService {
     private final Set<Integer> startupWindowIds = new HashSet<>();
     private static final long STARTUP_STABLE_MS = 450;
     private boolean startupSession, startupPlacementConfirmed, startupDrawn, startupSuspended;
-    private long startupStableSince, lastStartupStableMs, musicConfirmedAt;
+    private long startupStableSince, lastStartupStableMs, musicConfirmedAt, nextPanelProbe;
     private boolean musicFrameRendered;
     // A window ID is assigned before its process can answer getRoot(). For a
     // normal task swap, keep the already-drawn curtain while resolving this ID.
@@ -1038,6 +1038,14 @@ public final class SplitScreenService extends AccessibilityService {
         if (phase == Phase.RUNNING) {
             long now = SystemClock.uptimeMillis();
             if (startupReadyDeadline == 0) startupReadyDeadline = now + 15000;
+            boolean measuredPair=confirmedPair(latest) && (latest.panelFocused || latest.wazeFocused);
+            if(measuredPair && !panelReady && now>=nextPanelProbe) {
+                Activity pane=panelDecor.get();
+                if(pane instanceof SidePanelActivity && pane.isInMultiWindowMode() && visibleActivity(pane)){
+                    nextPanelProbe=now+3000;
+                    ((SidePanelActivity)pane).confirmSplitFrame();
+                }
+            }
             boolean frameSettled = !frameEnabled || framePrepared() || framePlacementFailed || latest.decorationObstructed;
             boolean barsSettled = !coverSystemBars || latest.barExclusions.isEmpty() || systemBarMask==null
                     || systemBarMask.prepared() || now>=startupReadyDeadline-10500;
@@ -1094,6 +1102,14 @@ public final class SplitScreenService extends AccessibilityService {
                 startupStableSince = 0;
             }
             if (now > startupReadyDeadline) {
+                // A slow WebView can report the committed frame during the very
+                // last pass. Allow final verification only for a measured pair.
+                if (measuredPair && !warming && now < startupReadyDeadline + 10500) {
+                    enqueue(240);
+                    return;
+                }
+                Log.w(TAG,"startup incomplete pair="+measuredPair+" panelReady="+panelReady
+                        +" frameSettled="+frameSettled+" barsSettled="+barsSettled+" waitingAudio="+awaitAudio);
                 fail("Les fenêtres ne se sont pas stabilisées. Relancez Waze depuis RoadDeck.");
             }
         }
@@ -1122,6 +1138,7 @@ public final class SplitScreenService extends AccessibilityService {
         returningUntil = 0;
         returningPackage = "";
         startupReadyDeadline = 0;
+        nextPanelProbe = 0;
         startupFocusPausedAt = 0;
         startupStableSince = 0;
         startupSuspended = false;

@@ -64,7 +64,12 @@ final class RadioStandby {
         final ExoPlayer player;
         final long created=SystemClock.elapsedRealtime();
         Slot(ExoPlayer source){player=source;player.addListener(this);}
-        boolean ready(){return player.getPlaybackState()==Player.STATE_READY&&!player.getPlayWhenReady();}
+        // STATE_READY only means decoding could start. It can arrive before
+        // the requested reserve is visible, especially on a cold paused player.
+        boolean ready(){
+            return spec!=null && player.getPlaybackState()==Player.STATE_READY
+                    && !player.getPlayWhenReady() && bufferedMs(player)>=spec.seconds*1000L;
+        }
         @Override public void onPlayerError(PlaybackException error){checkSoon();}
         @Override public void onPlaybackStateChanged(int state){checkSoon();}
         void checkSoon(){if(this==hot||this==loading)schedule(0);}
@@ -173,9 +178,16 @@ final class RadioStandby {
         loading=new Slot(radio);
         schedule(0);
     }
+    static long bufferedMs(ExoPlayer player){
+        // A single radio item, no ad periods or playlists. A paused decoder
+        // can report the buffered end before totalBufferedDuration updates.
+        long end=player.getBufferedPosition(),position=player.getCurrentPosition();
+        long ahead=end!=C.TIME_UNSET&&position>=0&&end>position?end-position:0L;
+        return Math.max(ahead,player.getTotalBufferedDuration());
+    }
     JSONObject snapshot(JSONObject state)throws JSONException{
         Slot slot=hot!=null?hot:loading;
-        int buffer=slot==null?0:(int)Math.max(0,slot.player.getTotalBufferedDuration()/1000);
+        int buffer=slot==null?0:(int)(bufferedMs(slot.player)/1000);
         boolean prepared=slot!=null&&slot.ready();
         return state.put("playing",false).put("wanted",false).put("loading",false)
                 .put("preloading",slot!=null&&!prepared).put("preloaded",prepared)

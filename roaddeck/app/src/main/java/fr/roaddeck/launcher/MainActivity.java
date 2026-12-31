@@ -108,9 +108,17 @@ public class MainActivity extends Activity {
         if(isPanelSettings()&&!isFinishing()&&!isChangingConfigurations())SplitScreenService.onPanelState(false,isInMultiWindowMode());
         super.onStop();
     }
+    private boolean cockpitPaused;
+    private final Runnable resumeCockpit=()->{
+        if(!resumed||!cockpitPaused||web==null||bridgeClosed)return;
+        cockpitPaused=false;
+        web.onResume();
+    };
     @Override protected void onResume(){
         super.onResume();resumed=true;fullscreen();
-        if(web!=null)web.onResume();
+        // On return from system settings, let Android restore its render surface
+        // and dispatch focus before bringing back WebView animations.
+        if(cockpitPaused)main.postDelayed(resumeCockpit,isInMultiWindowMode()?0:650);
         if(!isPanelSettings()&&!settingsOpen)music.onDashboardVisible(this);
         stopService(new Intent(this,OverlayService.class));
         if(isPanelSettings())SplitScreenService.onPanelState(true,isInMultiWindowMode());
@@ -126,7 +134,8 @@ public class MainActivity extends Activity {
         main.removeCallbacks(autoStartCheck);
         // Pause only this WebView before a full-screen Android settings handoff.
         // Never suspend all WebView timers, which would freeze the split dashboard.
-        if(web!=null&&!isInMultiWindowMode())web.onPause();
+        main.removeCallbacks(resumeCockpit);
+        if(web!=null&&!isInMultiWindowMode()&&!cockpitPaused){web.onPause();cockpitPaused=true;}
         super.onPause();
     }
     @Override public void onMultiWindowModeChanged(boolean inMultiWindowMode,android.content.res.Configuration configuration){
@@ -156,7 +165,10 @@ public class MainActivity extends Activity {
         if(isPanelSettings()||getIntent().getBooleanExtra("skipWazeAuto",false))settings.put("suppressAutoWaze",true);
         return settings;
     }
-    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused){fullscreen();scheduleAutomaticSplit();}}
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused){
+            if(cockpitPaused)main.post(resumeCockpit);
+            fullscreen();scheduleAutomaticSplit();
+        }}
     @Override public void onBackPressed(){if(startupCover!=null){cancelAutomaticSplit();return;}if(isPanelSettings()&&!ready){finish();return;}if(web!=null)web.evaluateJavascript("window.RoadDeck&&window.RoadDeck.back()",null);}
     @Override protected void onSaveInstanceState(Bundle state){state.putBoolean("roaddeckAutoConsumed",autoConsumed);super.onSaveInstanceState(state);}
     @Override protected void onDestroy(){bridgeClosed=true;apps.cancel();SplitScreenService.unwatchConnection(autoStartCheck);ready=false;hideStartupCover();main.removeCallbacksAndMessages(null);io.shutdownNow();if(web!=null){web.removeJavascriptInterface("Native");web.destroy();web=null;}super.onDestroy();}

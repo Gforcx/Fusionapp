@@ -228,12 +228,24 @@ public final class SidePanelActivity extends Activity {
     }
     private void reportPanelDrawReady(){
         if(destroyed||!ready||!visible||web==null)return;
-        final long sequence=++panelVisualSequence;
-        main.post(()->{if(destroyed||web==null||!visible||!ready||sequence!=panelVisualSequence)return;
-            web.postVisualStateCallback(sequence,new WebView.VisualStateCallback(){
-                @Override public void onComplete(long requestId){if(!destroyed&&visible&&ready&&requestId==panelVisualSequence)SplitScreenService.onPanelReady(true);}
-            });
+        long sequence=++panelVisualSequence;
+        main.post(()->requestDrawConfirmation(sequence));
+    }
+    void confirmSplitFrame(){
+        // A visual callback from the previous geometry may have completed
+        // before the split request reset its state. Keep valid callbacks alive.
+        requestDrawConfirmation(panelVisualSequence);
+    }
+    private void requestDrawConfirmation(long sequence){
+        if(destroyed||!visible||!ready||web==null||sequence!=panelVisualSequence
+                ||!web.isAttachedToWindow()||!web.isShown())return;
+        web.postVisualStateCallback(sequence,new WebView.VisualStateCallback(){
+            @Override public void onComplete(long id){
+                if(!destroyed&&visible&&ready&&id==panelVisualSequence&&web!=null&&web.isShown()
+                        &&web.getWidth()>0&&web.getHeight()>0)SplitScreenService.onPanelReady(true);
+            }
         });
+        web.postInvalidateOnAnimation();
     }
     private void pushInitial(){
         JSONObject appearance=config.read();
