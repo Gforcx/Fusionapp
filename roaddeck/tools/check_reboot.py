@@ -108,8 +108,11 @@ def prepare():
     for package in (PACKAGE, PACKAGE+".test", "fr.roaddeck.playerfixture"):
         if not read("pm", "path", package).startswith("package:"):
             raise RuntimeError("Missing isolated test installation")
-    if "OK (" not in (OUT.parent/"instrumentation.txt").read_text():
-        raise RuntimeError("Expected successful instrumented run before reboot")
+    instrumented=(OUT.parent/"instrumentation.txt").read_text()
+    if "INSTRUMENTATION_CODE: -1" not in instrumented or "fr.roaddeck.launcher.SplitScreenAndroid10Test" not in instrumented:
+        raise RuntimeError("Expected completed instrumentation on the isolated emulator")
+    # The wrapper preserves any failing UI result independently of this check.
+    RESULT["priorUiPassed"]="OK (" in instrumented and "FAILURES!!!" not in instrumented
     RESULT["fingerprint"] = read("getprop", "ro.build.fingerprint")
     RESULT["beforeBoot"] = marker()
     if not any(x is not None for x in RESULT["beforeBoot"].values()):

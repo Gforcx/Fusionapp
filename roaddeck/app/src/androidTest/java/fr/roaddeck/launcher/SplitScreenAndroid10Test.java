@@ -318,13 +318,15 @@ public final class SplitScreenAndroid10Test {
             tapPanelButton(right,"firstTile","probe.firstTile");
             await("tap restores application",5000,()->new Config(context).hiddenApps().length()==0);
             tapPanelButton(right,"closeDrawer","Fermer les applications");
-            await("drawer closed",8000,()->{
-                String expanded=readDomElement(right,"mediaCard").optString("expanded");
-                return !expanded.isEmpty()&&!"apps".equals(expanded);
+            // Closing the drawer must itself restore the full player. A second
+            // asynchronous snapshot can still be waiting for its DOM callback.
+            // Verify the visible, interactive control rather than tapping its
+            // hidden collapsed counterpart during this interval.
+            await("drawer closed and expanded music usable",10000,()->{
+                JSONObject playerView=readDomElement(right,"source");
+                return "music".equals(playerView.optString("expanded")) && playerView.optBoolean("visible")
+                        && playerView.optBoolean("hit") && !playerView.optBoolean("disabled");
             });
-            SystemClock.sleep(400);
-            if(!"music".equals(readDomElement(right,"mediaCard").optString("expanded")))
-                chooseCard(right,"musicSummary","music");
             recordFixtureShell(command+"PAUSED");
             await("paused album cover",10000,()->{
                 JSONObject view=readDomElement(right,"mediaCard");
